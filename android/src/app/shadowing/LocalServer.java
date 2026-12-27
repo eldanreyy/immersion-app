@@ -11,10 +11,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -243,12 +245,62 @@ final class LocalServer {
             return;
         }
         String[] p = parts(q);
+        if (p.length == 3 && p[0].equals("api") && p[1].equals("youtube")) {
+            reply(q, 200, youtubeTracks(checkId(p[2])));
+            return;
+        }
+        if (q.path.equals("/api/captions")) {
+            String url = q.query.startsWith("url=") ? URLDecoder.decode(q.query.substring(4), "UTF-8") : "";
+            if (!url.startsWith("https://www.youtube.com/api/timedtext?")) throw new Problem(400, "Bad address.");
+            reply(q, 200, askYoutube(url, null), "application/json; charset=utf-8");
+            return;
+        }
         if (p.length == 3 && p[0].equals("builtin")) {
             sendBuiltin(q, "builtin/" + checkId(p[1]) + "/" + safeName(p[2]));
             return;
         }
         if (p.length != 4 || !p[0].equals("media") || !(p[2].equals("episode") || p[2].equals("clips"))) throw new Problem(404, "Not found.");
         sendMedia(q, new File(new File(new File(root, checkId(p[1])), p[2]), safeName(p[3])));
+    }
+
+    private static byte[] askYoutube(String url, String data) throws Problem {
+        int code;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(15000);
+            c.setRequestProperty("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 14)");
+            if (data != null) {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = c.getOutputStream()) { out.write(data.getBytes(StandardCharsets.UTF_8)); }
+            }
+            code = c.getResponseCode();
+            if (code == 200) try (InputStream in = c.getInputStream()) { return readAll(in); }
+        } catch (IOException e) {
+            throw new Problem(502, "YouTube couldn't be reached. Check the internet connection.");
+        }
+        throw new Problem(502, code == 429 ? "YouTube is refusing requests for now. Try again later." : "YouTube answered with error " + code + ".");
+    }
+
+    /** The subtitles a video has: language, whether YouTube generated them, and where to get them. */
+    private static JSONObject youtubeTracks(String video) throws Problem, JSONException {
+        // What YouTube's own Android app sends. Newer versions may be needed one day.
+        JSONObject app = new JSONObject().put("clientName", "ANDROID").put("clientVersion", "20.10.38").put("hl", "en");
+        JSONObject question = new JSONObject().put("context", new JSONObject().put("client", app)).put("videoId", video);
+        JSONObject x = new JSONObject(new String(askYoutube("https://www.youtube.com/youtubei/v1/player", question.toString()), StandardCharsets.UTF_8));
+        JSONObject state = x.optJSONObject("playabilityStatus");
+        if (state == null || !state.optString("status").equals("OK"))
+            throw new Problem(502, "YouTube says: " + (state == null ? "this video can't be played" : state.optString("reason", "this video can't be played")) + ".");
+        JSONArray tracks = new JSONArray(), found = null;
+        JSONObject captions = x.optJSONObject("captions");
+        if (captions != null) captions = captions.optJSONObject("playerCaptionsTracklistRenderer");
+        if (captions != null) found = captions.optJSONArray("captionTracks");
+        for (int i = 0; found != null && i < found.length(); i++) {
+            JSONObject t = found.getJSONObject(i);
+            tracks.put(new JSONObject().put("lang", t.getString("languageCode")).put("auto", t.optString("kind").equals("asr")).put("url", t.getString("baseUrl")));
+        }
+        return new JSONObject().put("tracks", tracks);
     }
 
     /** Audio and pictures that come with the app. They are small, so they are sent from memory. */

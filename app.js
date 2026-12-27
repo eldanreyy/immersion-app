@@ -382,18 +382,47 @@ $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();packLink(S.set);draw
 
 /* ---- watch ---- */
 /* Plays the whole video with subtitles: the YouTube link, or the saved video.
-   With both, YouTube plays unless S.from[set] is 'file'.    S.watch[set] is where the user stopped, in seconds. */
+   With both, YouTube plays unless S.from[set] is 'file'.    The saved video uses the set's script. YouTube uses the video's own subtitles, and doesn't play without Japanese ones made by a person.
+   S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
 let film=null;
 const ownFilm=()=>audio.kind==='ep'&&$('app').classList.contains('video');
 function swap(text,go){const b=$('swapBtn');b.hidden=!text;b.textContent=text;b.onclick=go}
 const useFile=()=>{S.from[S.set]='file';persist();openWatch()};
 function useLink(){delete S.from[S.set];persist();if(ytId(S.yt[S.set]))openWatch();else{noFilm('Paste the YouTube link of this video.');$('filmUrl').focus()}}
-function openWatch(){
-  closeWatch();const v=$('film'),id=ytId(S.yt[S.set]),from=S.watch[S.set]||0,web=location.protocol!=='file:',own=ownFilm()&&!(id&&web&&S.from[S.set]!=='file');
+/* The subtitles of a YouTube video: {ja, en}, each a list of {s, e, x}. server.py fetches them, because YouTube doesn't let pages do it. */
+const caps={};
+async function ask(path){const r=await fetch('api/'+path),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
+async function captions(id){
+  if(caps[id])return caps[id];
+  const {tracks}=await ask('youtube/'+id),pick=l=>tracks.find(t=>!t.auto&&t.lang.split('-')[0]===l),ja=pick('ja'),en=pick('en');
+  if(!ja)throw new Error(tracks.some(t=>t.lang.startsWith('ja'))?'This YouTube video only has auto-generated Japanese subtitles, so it isn\'t played.':'This YouTube video has no Japanese subtitles, so it isn\'t played.');
+  const get=async(t,more='')=>{
+    const all=[];
+    for(const v of (await ask('captions?url='+encodeURIComponent(t.url.replace(/&fmt=\w+/,'')+'&fmt=json3'+more))).events||[]){
+      const x=(v.segs||[]).map(g=>g.utf8||'').join('').replace(/[\u200b-\u200f\ufeff]/g,'').trim(),s=v.tStartMs/1000,last=all.at(-1);if(!x)continue;
+      if(last?.s===s){last.x+='\n'+x;last.e=Math.max(last.e,s+v.dDurationMs/1000)}else all.push({s,e:s+(v.dDurationMs||4000)/1000,x});
+    }
+    return all.sort((a,b)=>a.s-b.s);
+  };
+  const c={ja:await get(ja),en:[]};if(!c.ja.length)throw new Error('YouTube\'s Japanese subtitles for this video are empty, so it isn\'t played.');
+  /* Without English subtitles, YouTube's translation of the Japanese ones. It often refuses that. */
+  try{c.en=await(en?get(en):get(ja,'&tlang=en'))}catch(e){}
+  return caps[id]=c;
+}
+let asked=0;
+async function openWatch(){
+  closeWatch();const v=$('film'),id=ytId(S.yt[S.set]),web=location.protocol!=='file:',own=ownFilm()&&!(id&&web&&S.from[S.set]!=='file');
   if(!own&&!id){noFilm('Add the video to watch it with subtitles.');return}
   if(!own&&!web){noFilm('YouTube only plays here when the app is opened with start.bat. Or choose the video file.');return}
+  const key=own?S.set:'yt:'+id,from=S.watch[key]||0;let cap=null;
+  if(!own){
+    if(!srv){noFilm('YouTube\'s subtitles only load when the app is opened with start.bat.');return}
+    if(!caps[id])noFilm('Looking for Japanese subtitles on YouTube…');const turn=++asked;
+    try{cap=await captions(id)}catch(e){if(turn===asked&&panel==='watch')noFilm(why(e));return}
+    if(turn!==asked||panel!=='watch')return;if(!cap.en.length)status('This video has no English subtitles.');
+  }
   $('noFilm').hidden=true;$('stage').hidden=$('subs').hidden=false;v.hidden=!own;$('stage').style.aspectRatio='';
-  const f=film={set:S.set,t:null,line:null};subs(null);
+  const f=film={t:null};subs();
   swap(own?'Use YouTube link':ownFilm()?'Use saved video':'',own?useLink:useFile);
   if(own){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
@@ -408,17 +437,17 @@ function openWatch(){
   f.timer=setInterval(()=>{
     if(own){if(v.readyState)f.t=v.currentTime;f.ended=v.ended}
     else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000)noFilm('YouTube couldn\'t be reached. Check the internet connection, or choose the video file.');if(film!==f)return}
-    if(f.t==null)return;S.watch[f.set]=f.ended?0:f.t;
-    subs(sets[f.set]?.lines.findLast(l=>l.s<=f.t&&f.t<l.e+.3)||null);
+    if(f.t==null)return;S.watch[key]=f.ended?0:f.t;
+    const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
   },100);
 }
-function subs(l){if(film.line===l&&l)return;film.line=l;$('subJa').textContent=l?.ja||'';$('subEn').textContent=l?.en||''}
+function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x)$(i).textContent=x}
 function noFilm(m){
   closeWatch();if(document.fullscreenElement)document.exitFullscreen();
   $('stage').hidden=$('subs').hidden=true;$('noFilm').hidden=false;swap(ownFilm()?'Use saved video':'',useFile);$('filmMsg').textContent=m;$('filmUrl').value=S.yt[S.set]||'';
 }
 function closeWatch(){
-  if(!film)return;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
+  asked++;if(!film)return;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
   v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();awake(false);persist();
 }
 function pauseWatch(){if(!film)return;if(film.frame)tell({event:'command',func:'pauseVideo',args:[]});else $('film').pause()}

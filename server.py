@@ -18,6 +18,7 @@ import shutil
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 import zipfile
@@ -58,10 +59,40 @@ LIVE_RELOAD = b"""<script>
 """
 
 
+# What YouTube's own Android app sends. Newer versions may be needed one day.
+YOUTUBE_APP = {"clientName": "ANDROID", "clientVersion": "20.10.38", "hl": "en"}
+CAPTIONS = "https://www.youtube.com/api/timedtext?"
+
+
 class Problem(Exception):
     def __init__(self, status, message):
         super().__init__(message)
         self.status = status
+
+
+def ask_youtube(url, data=None):
+    headers = {"User-Agent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14)", "Content-Type": "application/json"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=15) as r:
+            return r.read(MAX_JSON)
+    except urllib.error.HTTPError as e:
+        raise Problem(502, "YouTube is refusing requests for now. Try again later." if e.code == 429 else f"YouTube answered with error {e.code}.")
+    except OSError:
+        raise Problem(502, "YouTube couldn't be reached. Check the internet connection.")
+
+
+def youtube_tracks(video):
+    """The subtitles a video has: language, whether YouTube generated them, and where to get them."""
+    question = {"context": {"client": YOUTUBE_APP}, "videoId": video}
+    try:
+        x = json.loads(ask_youtube("https://www.youtube.com/youtubei/v1/player", json.dumps(question).encode()))
+    except ValueError:
+        raise Problem(502, "YouTube's answer couldn't be read.")
+    state = x.get("playabilityStatus", {})
+    if state.get("status") != "OK":
+        raise Problem(502, "YouTube says: " + (state.get("reason") or "this video can't be played") + ".")
+    tracks = x.get("captions", {}).get("playerCaptionsTracklistRenderer", {}).get("captionTracks", [])
+    return {"tracks": [{"lang": t["languageCode"], "auto": t.get("kind") == "asr", "url": t["baseUrl"]} for t in tracks]}
 
 
 def check_id(value):
@@ -297,7 +328,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/changed":
             stamp = lambda n: (HERE / n).stat().st_mtime_ns
             return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}-{stamp('builtin/hikaru1/lines.js')}", "css": str(stamp("style.css"))})
-        parts, _ = self.parts()
+        parts, query = self.parts()
+        if len(parts) == 3 and parts[:2] == ["api", "youtube"]:
+            return self.reply(200, youtube_tracks(check_id(parts[2])))
+        if path == "/api/captions":
+            url = query.get("url", [""])[0]
+            if not url.startswith(CAPTIONS):
+                raise Problem(400, "Bad address.")
+            return self.reply(200, ask_youtube(url))
         if len(parts) == 4 and parts[0] == "media" and parts[2] in ("episode", "clips"):
             return self.send_media(self.library.root / check_id(parts[1]) / parts[2] / safe_name(parts[3]))
         if len(parts) == 3 and parts[0] == "builtin":
