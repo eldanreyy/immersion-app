@@ -1,0 +1,452 @@
+package app.shadowing;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * The phone's version of server.py: same addresses, same "sets" folder layout.
+ * Other apps on the phone can reach 127.0.0.1 too, so every request must carry the key cookie.
+ */
+final class LocalServer {
+    interface Pages { InputStream open(String name) throws IOException; }
+
+    private static final Map<String, String> PAGES = new HashMap<>(), MEDIA = new HashMap<>();
+    static {
+        PAGES.put("index.html", "text/html; charset=utf-8");
+        PAGES.put("style.css", "text/css; charset=utf-8");
+        PAGES.put("app.js", "text/javascript; charset=utf-8");
+        String[] types = {
+            "mp3", "audio/mpeg", "m4a", "audio/mp4", "aac", "audio/aac", "wav", "audio/wav",
+            "ogg", "audio/ogg", "oga", "audio/ogg", "opus", "audio/ogg", "flac", "audio/flac",
+            "mp4", "video/mp4", "m4v", "video/mp4", "mov", "video/quicktime",
+            "webm", "video/webm", "mkv", "video/x-matroska",
+            "jpg", "image/jpeg", "jpeg", "image/jpeg", "png", "image/png", "webp", "image/webp"};
+        for (int i = 0; i < types.length; i += 2) MEDIA.put(types[i], types[i + 1]);
+    }
+    private static final int BLOCK = 256 * 1024, MAX_JSON = 20 * 1024 * 1024;
+    private static final long SPARE = 50L * 1024 * 1024;
+
+    private final File root;
+    private final Pages pages;
+    private final String key;
+    private final ServerSocket socket;
+    private final Object lock = new Object();
+
+    LocalServer(int port, File root, Pages pages, String key) throws IOException {
+        this.root = root;
+        this.pages = pages;
+        this.key = key;
+        socket = new ServerSocket();
+        socket.setReuseAddress(true);
+        socket.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), port));
+        Thread t = new Thread(this::listen, "server");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void listen() {
+        while (true) {
+            try {
+                Socket s = socket.accept();
+                Thread t = new Thread(() -> serve(s), "request");
+                t.setDaemon(true);
+                t.start();
+            } catch (IOException e) {
+                if (socket.isClosed()) return;
+            }
+        }
+    }
+
+    private static final class Problem extends Exception {
+        final int status;
+        Problem(int status, String message) { super(message); this.status = status; }
+    }
+
+    private static final class Request {
+        String method, path, query = "";
+        final Map<String, String> headers = new HashMap<>();
+        InputStream in;
+        OutputStream out;
+        long unread;
+        boolean answered;
+
+        int take(byte[] block) throws IOException {
+            if (unread == 0) return -1;
+            int n = in.read(block, 0, (int) Math.min(block.length, unread));
+            if (n < 0) throw new EOFException();
+            unread -= n;
+            return n;
+        }
+    }
+
+    private void serve(Socket s) {
+        try (Socket closing = s) {
+            s.setSoTimeout(60000);
+            Request q = new Request();
+            q.in = new BufferedInputStream(s.getInputStream(), 64 * 1024);
+            q.out = s.getOutputStream();
+            if (!readHead(q)) return;
+            try {
+                check(q);
+                switch (q.method) {
+                    case "GET": get(q); break;
+                    case "PUT": put(q); break;
+                    case "DELETE": delete(q); break;
+                    default: throw new Problem(405, "Not allowed.");
+                }
+            } catch (Problem e) {
+                fail(q, e.status, e.getMessage());
+            } catch (JSONException e) {
+                fail(q, 400, "That set isn't in the right format.");
+            } catch (IOException e) {
+                fail(q, 500, "The file couldn't be saved.");
+            }
+            s.shutdownOutput();
+        } catch (IOException e) {
+            // The page stopped listening.
+        }
+    }
+
+    private static boolean readHead(Request q) throws IOException {
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        int end = 0;
+        while (end < 4) {
+            int c = q.in.read();
+            if (c < 0 || head.size() > 64 * 1024) return false;
+            head.write(c);
+            end = c == (end % 2 == 0 ? '\r' : '\n') ? end + 1 : c == '\r' ? 1 : 0;
+        }
+        String[] rows = new String(head.toByteArray(), StandardCharsets.ISO_8859_1).split("\r\n");
+        String[] first = rows[0].split(" ");
+        if (first.length != 3) return false;
+        q.method = first[0];
+        int mark = first[1].indexOf('?');
+        q.path = mark < 0 ? first[1] : first[1].substring(0, mark);
+        if (mark >= 0) q.query = first[1].substring(mark + 1);
+        for (int i = 1; i < rows.length; i++) {
+            int colon = rows[i].indexOf(':');
+            if (colon > 0) q.headers.put(rows[i].substring(0, colon).toLowerCase(Locale.ROOT), rows[i].substring(colon + 1).trim());
+        }
+        String length = q.headers.get("content-length");
+        if (length != null && length.matches("\\d{1,18}")) q.unread = Long.parseLong(length);
+        return true;
+    }
+
+    private void check(Request q) throws Problem {
+        String host = "127.0.0.1:" + socket.getLocalPort(), origin = q.headers.get("origin");
+        boolean ok = host.equals(q.headers.get("host")) && (origin == null || origin.equals("http://" + host));
+        String cookies = q.headers.get("cookie");
+        if (!ok || cookies == null || !Arrays.asList(cookies.split(";\\s*")).contains("key=" + key)) throw new Problem(403, "Not allowed.");
+    }
+
+    private static void fail(Request q, int status, String message) throws IOException {
+        if (q.answered) return;
+        // Take in the rest of a refused upload, or the page never sees the reason.
+        byte[] block = new byte[BLOCK];
+        while (q.take(block) >= 0) { }
+        JSONObject x = new JSONObject();
+        try { x.put("error", message); } catch (JSONException e) { throw new IOException(e); }
+        reply(q, status, x);
+    }
+
+    private static void reply(Request q, int status, JSONObject body) throws IOException {
+        reply(q, status, body.toString().getBytes(StandardCharsets.UTF_8), "application/json; charset=utf-8");
+    }
+
+    private static void reply(Request q, int status, byte[] body, String type) throws IOException {
+        head(q, status, type, body.length, "Cache-Control: no-store\r\n");
+        q.out.write(body);
+        q.out.flush();
+    }
+
+    private static void head(Request q, int status, String type, long length, String more) throws IOException {
+        q.answered = true;
+        q.out.write(("HTTP/1.1 " + status + " " + (status < 400 ? "OK" : "Error") + "\r\nContent-Type: " + type
+            + "\r\nContent-Length: " + length + "\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n" + more + "\r\n")
+            .getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    private static String[] parts(Request q) throws Problem {
+        String[] parts = q.path.substring(1).split("/", -1);
+        try {
+            for (int i = 0; i < parts.length; i++) parts[i] = URLDecoder.decode(parts[i].replace("+", "%2B"), "UTF-8");
+        } catch (IOException | IllegalArgumentException e) {
+            throw new Problem(400, "Bad address.");
+        }
+        return parts;
+    }
+
+    private static String quote(String name) throws IOException {
+        return URLEncoder.encode(name, "UTF-8").replace("+", "%20");
+    }
+
+    private static String checkId(String id) throws Problem {
+        if (!id.matches("[A-Za-z0-9_-]{1,64}")) throw new Problem(400, "Bad set id.");
+        return id;
+    }
+
+    private static String extension(String name) {
+        return name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static String safeName(String name) throws Problem {
+        if (name.isEmpty() || name.startsWith(".") || !name.equals(name.trim())
+                || name.getBytes(StandardCharsets.UTF_8).length > 255
+                || Pattern.compile("[\\x00-\\x1f<>:\"/\\\\|?*]").matcher(name).find())
+            throw new Problem(400, "That file name can't be used. Rename the file and try again.");
+        return mediaName(name);
+    }
+
+    private static String mediaName(String name) throws Problem {
+        if (!name.contains(".") || !MEDIA.containsKey(extension(name))) throw new Problem(400, "That isn't an audio, video or picture type the app can save.");
+        return name;
+    }
+
+    private void get(Request q) throws IOException, Problem, JSONException {
+        String page = q.path.equals("/") ? "index.html" : q.path.substring(1);
+        if (PAGES.containsKey(page)) {
+            try (InputStream in = pages.open(page)) { reply(q, 200, readAll(in), PAGES.get(page)); }
+            return;
+        }
+        if (q.path.equals("/api/sets")) {
+            JSONObject all;
+            synchronized (lock) { all = everything(); }
+            reply(q, 200, all);
+            return;
+        }
+        String[] p = parts(q);
+        if (p.length == 3 && p[0].equals("builtin")) {
+            sendBuiltin(q, "builtin/" + checkId(p[1]) + "/" + safeName(p[2]));
+            return;
+        }
+        if (p.length != 4 || !p[0].equals("media") || !(p[2].equals("episode") || p[2].equals("clips"))) throw new Problem(404, "Not found.");
+        sendMedia(q, new File(new File(new File(root, checkId(p[1])), p[2]), safeName(p[3])));
+    }
+
+    /** Audio and pictures that come with the app. They are small, so they are sent from memory. */
+    private void sendBuiltin(Request q, String path) throws IOException, Problem {
+        byte[] all;
+        try (InputStream in = pages.open(path)) { all = readAll(in); }
+        catch (FileNotFoundException e) { throw new Problem(404, "Not found."); }
+        long[] part = range(q, all.length);
+        mediaHead(q, path, part, all.length);
+        q.out.write(all, (int) part[0], (int) (part[1] - part[0] + 1));
+        q.out.flush();
+    }
+
+    /** The first and last byte asked for, then 1 if the request named a range. */
+    private static long[] range(Request q, long size) throws Problem {
+        String range = q.headers.get("range");
+        Matcher m = Pattern.compile("bytes=(\\d{0,18})-(\\d{0,18})").matcher(range == null ? "" : range);
+        if (!m.matches() || m.group(1).length() + m.group(2).length() == 0) return new long[] {0, size - 1, 0};
+        long first, last = size - 1;
+        if (m.group(1).isEmpty()) first = Math.max(0, size - Long.parseLong(m.group(2)));
+        else {
+            first = Long.parseLong(m.group(1));
+            if (!m.group(2).isEmpty()) last = Math.min(Long.parseLong(m.group(2)), last);
+        }
+        if (first > last) throw new Problem(416, "Nothing there.");
+        return new long[] {first, last, 1};
+    }
+
+    private static void mediaHead(Request q, String name, long[] part, long size) throws IOException {
+        boolean some = part[2] == 1;
+        head(q, some ? 206 : 200, MEDIA.get(extension(name)), part[1] - part[0] + 1, "Accept-Ranges: bytes\r\nCache-Control: no-cache\r\n"
+            + (some ? "Content-Range: bytes " + part[0] + "-" + part[1] + "/" + size + "\r\n" : ""));
+    }
+
+    private void sendMedia(Request q, File file) throws IOException, Problem {
+        if (!file.isFile()) throw new Problem(404, "Not found.");
+        try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
+            long[] part = range(q, f.length());
+            mediaHead(q, file.getName(), part, f.length());
+            f.seek(part[0]);
+            byte[] block = new byte[BLOCK];
+            for (long left = part[1] - part[0] + 1; left > 0; ) {
+                int n = f.read(block, 0, (int) Math.min(block.length, left));
+                if (n < 0) break;
+                q.out.write(block, 0, n);
+                left -= n;
+            }
+            q.out.flush();
+        }
+    }
+
+    private JSONObject audio(String id) throws IOException, JSONException {
+        File folder = new File(root, id);
+        JSONObject info;
+        try { info = new JSONObject(readText(new File(folder, "audio.json"))); }
+        catch (IOException | JSONException e) { return null; }
+        String base = "media/" + id + "/";
+        if (info.optString("kind").equals("ep")) {
+            String name = info.optString("file");
+            if (!new File(new File(folder, "episode"), name).isFile()) return null;
+            return new JSONObject().put("kind", "ep").put("name", name).put("video", info.optBoolean("video"))
+                .put("url", base + "episode/" + quote(name));
+        }
+        JSONObject clips = new JSONObject();
+        for (File f : list(new File(folder, "clips")))
+            if (MEDIA.containsKey(extension(f.getName()))) clips.put(f.getName(), base + "clips/" + quote(f.getName()));
+        return clips.length() == 0 ? null : new JSONObject().put("kind", "clips").put("clips", clips);
+    }
+
+    private JSONObject everything() throws IOException, JSONException {
+        JSONArray sets = new JSONArray(), unreadable = new JSONArray();
+        JSONObject audio = new JSONObject();
+        for (File folder : list(root)) {
+            String id = folder.getName();
+            if (!folder.isDirectory() || !id.matches("[A-Za-z0-9_-]{1,64}")) continue;
+            JSONObject found = audio(id);
+            if (found != null) audio.put(id, found);
+            File set = new File(folder, "set.json");
+            if (!set.exists()) continue;
+            try { sets.put(checkSet(readText(set), id)); }
+            catch (IOException | JSONException | Problem e) { unreadable.put(id); }
+        }
+        return new JSONObject().put("app", "shadowing").put("sets", sets).put("audio", audio).put("unreadable", unreadable);
+    }
+
+    private static JSONObject checkSet(String text, String id) throws JSONException, Problem {
+        JSONObject set = new JSONObject(text);
+        JSONArray lines = set.getJSONArray("lines");
+        boolean ok = id.equals(set.get("id")) && set.get("name") instanceof String && lines.length() > 0;
+        for (int i = 0; ok && i < lines.length(); i++) {
+            JSONObject l = lines.getJSONObject(i);
+            ok = l.get("ja") instanceof String && l.get("n") instanceof Number && l.get("s") instanceof Number && l.get("e") instanceof Number;
+        }
+        if (!ok) throw new Problem(400, "That set isn't in the right format.");
+        return set;
+    }
+
+    private void put(Request q) throws IOException, Problem, JSONException {
+        String[] p = parts(q);
+        if (p.length < 3 || !p[0].equals("api") || !p[1].equals("sets")) throw new Problem(404, "Not found.");
+        String id = checkId(p[2]);
+        File folder = new File(root, id);
+        if (q.unread == 0) throw new Problem(400, "The file is empty.");
+        if (p.length == 3) {
+            if (q.unread > MAX_JSON) throw new Problem(413, "That set is too big.");
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            byte[] block = new byte[BLOCK];
+            for (int n; (n = q.take(block)) >= 0; ) body.write(block, 0, n);
+            JSONObject set = checkSet(body.toString("UTF-8"), id);
+            synchronized (lock) { writeJson(new File(folder, "set.json"), set); }
+        } else if (p.length == 5 && p[3].equals("clips")) {
+            String name = safeName(p[4]);
+            File clips = new File(folder, "clips"), temp = receive(q, clips);
+            synchronized (lock) {
+                move(temp, new File(clips, name));
+                writeJson(new File(folder, "audio.json"), new JSONObject().put("kind", "clips"));
+            }
+        } else if (p.length == 5 && p[3].equals("episode")) {
+            // Stored under a short name: long Japanese titles don't fit in an Android file name.
+            String name = System.currentTimeMillis() + "." + extension(mediaName(p[4]));
+            File episodes = new File(folder, "episode"), temp = receive(q, episodes);
+            synchronized (lock) {
+                move(temp, new File(episodes, name));
+                writeJson(new File(folder, "audio.json"), new JSONObject().put("kind", "ep").put("file", name).put("video", q.query.equals("video=1")));
+                for (File old : list(episodes)) if (!old.getName().equals(name) && !old.getName().endsWith(".part")) old.delete();
+            }
+        } else throw new Problem(404, "Not found.");
+        JSONObject audio;
+        synchronized (lock) { audio = audio(id); }
+        reply(q, 200, new JSONObject().put("audio", audio == null ? JSONObject.NULL : audio));
+    }
+
+    /** Saves the upload under a temporary name, so a half upload never counts. */
+    private static File receive(Request q, File folder) throws IOException, Problem {
+        folder.mkdirs();
+        if (folder.getUsableSpace() < q.unread + SPARE) throw new Problem(507, "There isn't enough free space on this phone.");
+        File temp = File.createTempFile("upload-", ".part", folder);
+        boolean done = false;
+        try (OutputStream out = new FileOutputStream(temp)) {
+            byte[] block = new byte[BLOCK];
+            for (int n; (n = q.take(block)) >= 0; ) out.write(block, 0, n);
+            done = true;
+        } finally {
+            if (!done) temp.delete();
+        }
+        return temp;
+    }
+
+    private void delete(Request q) throws IOException, Problem {
+        String[] p = parts(q);
+        if (p.length != 3 || !p[0].equals("api") || !p[1].equals("sets")) throw new Problem(404, "Not found.");
+        // Unlike on the PC there is no .trash: nobody could open it, and episodes fill up a phone.
+        synchronized (lock) { deleteAll(new File(root, checkId(p[2]))); }
+        reply(q, 200, new JSONObject());
+    }
+
+    /** Clears uploads that were cut off when the app was closed. */
+    void tidy() {
+        synchronized (lock) {
+            for (File set : list(root)) for (File kind : list(set)) for (File f : list(kind)) if (f.getName().endsWith(".part")) f.delete();
+        }
+    }
+
+    private static void deleteAll(File f) throws IOException {
+        for (File x : list(f)) deleteAll(x);
+        if (f.exists() && !f.delete()) throw new IOException("in use");
+    }
+
+    private static File[] list(File folder) {
+        File[] found = folder.listFiles();
+        if (found == null) return new File[0];
+        Arrays.sort(found);
+        return found;
+    }
+
+    private static void move(File from, File to) throws IOException {
+        try {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            from.delete();
+            throw e;
+        }
+    }
+
+    private static void writeJson(File file, JSONObject data) throws IOException {
+        file.getParentFile().mkdirs();
+        File temp = new File(file.getPath() + ".part");
+        try (OutputStream out = new FileOutputStream(temp)) { out.write(data.toString().getBytes(StandardCharsets.UTF_8)); }
+        move(temp, file);
+    }
+
+    private static String readText(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) { return new String(readAll(in), StandardCharsets.UTF_8); }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        byte[] block = new byte[64 * 1024];
+        for (int n; (n = in.read(block)) >= 0; ) all.write(block, 0, n);
+        return all.toByteArray();
+    }
+}

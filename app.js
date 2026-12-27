@@ -1,0 +1,532 @@
+{
+const $=i=>document.getElementById(i);
+const BUILT=JSON.parse($('builtin').textContent);
+const LS='shadowing.v1';
+let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{}};
+let sets={[BUILT.id]:BUILT};
+let customIds=[];
+try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){if(x.S&&!x.S.box)delete x.S.rep;if(x.S&&x.S.v!==2)delete x.S.auto;Object.assign(S,x.S||{},{v:2});for(const s of (x.custom||[])){sets[s.id]=s;customIds.push(s.id)}}}catch(e){}
+const savedAt=S.at||0;
+let db=null,uid=null,saveT=null,writing=false,pending=false;
+const audio={kind:null,el:null,clips:null};
+let takes={},playing=0;
+
+/* The Android app shows this page too, with its own copy of server.py (see android/). */
+const droid=window.AndroidApp;
+const awake=on=>droid?.awake(on);
+
+/* server.py saves sets and audio in the app's "sets" folder. Without it, the browser keeps them. */
+let srv=false,uploads=0;
+const saved=new Set(),media={};
+async function api(method,path,body){
+  const r=await fetch('api/sets'+path,{method,body});const x=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(x.error||'The app folder could not be reached.');return x;
+}
+const why=e=>e instanceof TypeError?droid?'Close the app, then open it and try again.':'The app\'s server isn\'t running. Open start.bat, then try again.':e.message;
+
+const cur=()=>sets[S.set]||BUILT;
+const lines=()=>cur().lines;
+const visible=l=>S.filter==='all'||l.r==='Good'||(S.filter==='gf'&&l.r==='Fragment');
+const vis=()=>lines().filter(visible);
+const fmt=t=>{t=Math.max(0,Math.floor(t));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+const many=(n,w)=>n+' '+w+(n===1?'':'s');
+const h=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const icon=n=>{const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),u=document.createElementNS(N,'use');u.setAttribute('href','#i-'+n);s.append(u);s.setAttribute('aria-hidden','true');return s};
+let toastT=null;
+function status(m,undo){
+  const t=$('toast'),b=t.lastElementChild;clearTimeout(toastT);t.classList.toggle('on',!!m);if(!m)return;
+  t.firstElementChild.textContent=m;b.hidden=!undo;b.onclick=()=>{status('');undo()};
+  if(!uploads||undo)toastT=setTimeout(()=>status(''),undo?5000:4000);
+}
+
+function persist(){
+  S.at=Date.now();try{localStorage.setItem(LS,JSON.stringify({S,custom:customIds.filter(i=>!saved.has(i)).map(i=>sets[i])}))}catch(e){}
+  clearTimeout(saveT);saveT=setTimeout(saveDb,800);
+}
+async function saveDb(){
+  if(!db||!uid)return;
+  if(writing){pending=true;return}
+  writing=true;
+  try{await db.doc('data/users/'+uid+'/state').set({S:JSON.stringify(S),at:Date.now()})}catch(e){}
+  writing=false;if(pending){pending=false;saveDb()}
+}
+
+/* ---- boxes (Leitner) ---- */
+/* S.box[set][line number] is [box, day of the last answer]. A line in box b comes back after STEP[b-1] days. */
+const STEP=[1,2,4,8,16];
+const today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+const boxOf=l=>S.box[S.set]?.[l.n];
+const dueIn=l=>{const b=boxOf(l);return b?Math.max(0,b[1]+STEP[b[0]-1]-today()):null};
+const every=n=>n===1?'every day':'every '+n+' days';
+const inDays=n=>n===0?'today':n===1?'tomorrow':'in '+n+' days';
+/* Lines marked practiced in the old design start in box 1, ready to review. */
+function moveMarks(done){
+  for(const id in done||{}){const b=S.box[id]??={};for(const n of done[id])b[n]??=[1,today()-1]}
+}
+function nextBox(l,ok){
+  const b=boxOf(l);if(!ok)return 1;if(!b)return 2;
+  return b[1]===today()?b[0]:Math.min(STEP.length,b[0]+1);
+}
+/* In "For you", an answered line leaves the feed, so there is no scrolling back to it. */
+function answer(cards,ok){
+  const set=S.set,all=S.box[set]??={},was=feed,back=cards[0],old=cards.map(c=>[c.l,all[c.l.n]]),f=$('feed');let to;
+  for(const c of cards){to=nextBox(c.l,ok);all[c.l.n]=[to,today()]}
+  if(S.tab==='you'){
+    feed=feed.filter(c=>!cards.includes(c));for(const c of cards)c.el.remove();
+    if(ok){at=0;f.scrollTo({top:0,behavior:'instant'})}
+    else{
+      /* A missed line comes round once more, a few swipes later. */
+      const again={l:back.l},i=Math.min(4,feed.length);f.insertBefore(makeCard(again),f.children[i]);feed=feed.toSpliced(i,0,again);
+      at=-1;show(0);feed[0].el.classList.add('enter');
+    }
+  }else{drawCards(back.l);const i=at+1;show(i);f.children[i].classList.add('enter')}
+  persist();drawDue();const now=feed;
+  status((cards.length>1?cards.length+' lines: got it.':(ok?'Got it':'Again')+': box '+to+', back '+inDays(STEP[to-1])+'.'),()=>{
+    for(const [l,b] of old)if(b)all[l.n]=b;else delete all[l.n];
+    persist();if(S.set!==set)return;if(feed!==now){buildFeed();return}
+    feed=was;for(const c of feed){c.el.classList.remove('enter');c.el.style.transform=''}
+    f.replaceChildren(...feed.map(c=>c.el),f.lastElementChild);drawCards();drawDue();at=-1;show(feed.indexOf(back));
+  });
+}
+/* Swiping up to the next line means "Got it". It counts once the feed has come to rest. */
+$('feed').addEventListener('scrollend',()=>{
+  const f=$('feed');if(S.tab!=='you'||at<1||Math.abs(f.scrollTop-f.children[at].offsetTop)>4)return;
+  answer(feed.slice(0,at),true);
+});
+/* Swiping left means "Again". */
+function again(){
+  const c=feed[at];if(!c||c.gone)return;c.gone=true;const e=c.el;
+  e.style.transition='transform .16s ease-in';e.style.transform='translateX(-100%)';
+  setTimeout(()=>{c.gone=false;e.style.transition=e.style.transform='';$('app').classList.remove('drag');if(feed[at]===c)answer([c],false)},calm.matches?0:170);
+}
+{
+  let d=null,dragged=0;const f=$('feed');
+  const drop=()=>{if(d?.on){d.c.el.style.transition='transform .16s';d.c.el.style.transform='';$('app').classList.remove('drag')}d=null};
+  f.addEventListener('pointerdown',e=>{const c=feed[at];d=e.isPrimary&&e.button===0&&c&&!c.gone?{c,x:e.clientX,y:e.clientY,t:e.timeStamp,id:e.pointerId}:null});
+  addEventListener('pointermove',e=>{
+    if(!d||e.pointerId!==d.id)return;const x=e.clientX-d.x,y=e.clientY-d.y;
+    if(!d.on){if(Math.abs(y)>12&&Math.abs(y)>=Math.abs(x)){d=null;return}if(x>-12||-x<Math.abs(y)*1.2)return;d.on=true;d.c.el.style.transition='none';$('app').classList.add('drag')}
+    if(feed[at]!==d.c){drop();return}
+    d.c.el.style.transform='translateX('+Math.min(0,x)+'px)';$('missed').classList.toggle('go',x<-80);
+  });
+  addEventListener('pointerup',e=>{
+    if(!d||e.pointerId!==d.id)return;if(!d.on){d=null;return}
+    const x=e.clientX-d.x,fast=-x/Math.max(1,e.timeStamp-d.t)>.4;dragged=e.timeStamp;
+    if((x<-80||(x<-30&&fast))&&feed[at]===d.c){d=null;again()}else drop();
+  });
+  addEventListener('pointercancel',drop);
+  f.addEventListener('click',e=>{if(dragged&&e.timeStamp-dragged<80){e.stopPropagation();e.preventDefault()}},true);
+}
+const dueLines=()=>vis().filter(l=>dueIn(l)===0);
+function drawDue(){const n=dueLines().length;$('due').hidden=!n;$('due').textContent=n;$('due').setAttribute('aria-label',n+' to review')}
+function drawBoxes(){
+  const V=vis(),due=dueLines().length,fresh=V.filter(l=>!boxOf(l)).length;
+  $('boxSum').textContent=(due?many(due,'line')+' to review today':'Nothing to review today')+', '+fresh+' new.';
+  $('reviewBtn').textContent=due?'Review '+many(due,'line'):'Learn new lines';$('reviewBtn').hidden=!due&&!fresh;
+  const ol=$('boxes');ol.textContent='';
+  STEP.forEach((d,i)=>{
+    const L=V.filter(l=>boxOf(l)?.[0]===i+1),n=L.filter(l=>dueIn(l)===0).length,li=h('li'),t=h('div','','Comes back '+every(d));
+    if(L.length)t.append(h('small','',n?n+' due today':'Next one '+inDays(Math.min(...L.map(dueIn)))));
+    li.append(h('div','badge',i+1),t,h('div','num',many(L.length,'line')));ol.append(li);
+  });
+}
+
+/* ---- feed ---- */
+let feed=[],at=0,builtDay=today();
+const img=l=>audio.kind==='clips'&&l.img?audio.clips.get(l.img):l.img?null:S.set===BUILT.id&&hasBuilt?builtUrl(l.a.replace(/\.\w+$/,'.jpg')):null;
+const builtUrl=n=>'builtin/'+BUILT.id+'/'+encodeURIComponent(n);
+let hasBuilt=false;
+function buildFeed(){
+  stop();builtDay=today();const V=vis();
+  if(S.tab==='you')feed=[...dueLines().sort((a,b)=>boxOf(a)[0]-boxOf(b)[0]||a.n-b.n),...V.filter(l=>!boxOf(l))].map(l=>({l}));
+  else feed=V.map(l=>({l}));
+  const f=$('feed');f.textContent='';for(const c of feed)f.append(makeCard(c));f.append(endCard());
+  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===S.tab));
+  drawDue();at=-1;
+  const want=S.tab==='ep'?feed.findIndex(c=>c.l.n>=(S.pos[S.set]??0)):0;show(Math.max(0,want));
+}
+function endCard(){
+  const e=h('section','card end'),V=vis(),later=V.filter(l=>dueIn(l)>0),L=lines();
+  if(!L.length)e.append(h('h2','','This video has no lines'));
+  else if(S.tab==='you'){e.append(h('h2','','All caught up'),h('p','',later.length?'The next review is '+inDays(Math.min(...later.map(dueIn)))+'.':'You\'ve reached the end of today\'s lines.'))}
+  else e.append(h('h2','','That\'s the whole video'));
+  const b=h('button','main','Back to the first line');b.onclick=()=>{if(S.tab==='you')buildFeed();else show(0)};if(L.length)e.append(b);
+  return e;
+}
+function makeCard(c){
+  const l=c.l,e=c.el=h('section','card');e.setAttribute('aria-label','Line '+l.n);
+  const back=h('img','back'),still=h('img','still');back.alt=still.alt='';back.hidden=still.hidden=true;
+  const tap=h('button','tap');tap.setAttribute('aria-label','Play or pause');tap.append(icon('play'));tap.onclick=toggle;
+  const cap=h('div','cap'),txt=h('div','txt'),who=h('div','who',cur().name+' ');who.append(h('span','','· Line '+l.n+' · '+fmt(l.s)));
+  const ja=h('p','ja',l.ja);ja.lang='ja';const mean=h('button','mean');mean.onclick=()=>meaning(c);
+  txt.append(who,ja,mean);
+  cap.append(txt,h('div','hint'));e.append(back,still,h('div','shade'),tap,cap,h('div','rail'));drawCard(c);return e;
+}
+function drawCard(c){
+  const l=c.l,e=c.el,b=boxOf(l),q=s=>e.querySelector(s);
+  q('.hint').replaceChildren(h('span','','← Again · box 1'),h('span','',S.tab==='you'?'↑ Got it · box '+nextBox(l,true):'↑ Next line'));
+  const m=q('.mean');m.textContent='';m.setAttribute('aria-expanded',!!c.open);
+  if(!c.open)m.append(h('span','soft','Tap to show the meaning'));
+  else{m.append(h('span','',l.en||'(no English for this line)'));if(l.std){const s=h('span','soft','Standard: '+l.std);s.lang='ja';m.append(s)}if(l.note)m.append(h('span','soft',l.note))}
+  const rail=q('.rail');rail.textContent='';
+  const badge=h('div','badge',b?b[0]:'–');badge.append(h('small','',b?'box':'new'));rail.append(badge);
+  const add=(name,ic,label,go,cls)=>{const x=h('button',cls);x.dataset.do=name;x.append(ic?icon(ic):h('b','',S.speed+'×'),h('span','',label));x.onclick=go;rail.append(x)};
+  add('speed',null,'Speed',cycleSpeed,S.speed<1?'on':'');
+  add('rec','mic',rec==='rec'?'Stop':'Record',record,rec==='rec'?'live':'');
+  add('shadow','shadow',rec==='shadow'?'Stop':'Shadow',shadow,rec==='shadow'?'live':'');
+  if(takes[S.set+':'+l.n]){add('mine','me','My take',mine);add('both','both','Compare',compare)}
+}
+const drawCards=l=>feed.forEach(c=>{if(!l||c.l===l)drawCard(c)});
+function meaning(c=feed[at]){if(c){c.open=!c.open;drawCard(c)}}
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+function show(i,smooth){
+  const f=$('feed');i=Math.max(0,Math.min(feed.length,i));
+  const top=f.children[i].offsetTop;
+  if(smooth&&!calm.matches){f.scrollTo({top,behavior:'smooth'});return}
+  f.scrollTo({top,behavior:'instant'});activate(i);
+}
+function activate(i){
+  if(i===at)return;stopRec();stop();at=i;$('bar').style.width=0;
+  feed.forEach((c,j)=>{
+    c.el.classList.toggle('on',j===i);const near=Math.abs(j-i)<3,u=near&&img(c.l);
+    for(const m of c.el.querySelectorAll('.back,.still')){if(u){if(m.getAttribute('src')!==u)m.src=u;m.hidden=false}else{m.removeAttribute('src');m.hidden=true}}
+  });
+  const c=feed[i];if(!c)return;if(S.tab==='ep'){S.pos[S.set]=c.l.n;persist()}
+  if(audio.el&&!panel)playLine();
+}
+$('feed').addEventListener('scroll',()=>{const f=$('feed');const h=f.lastElementChild?.getBoundingClientRect().height;if(!h)return;const i=Math.round(f.scrollTop/h);if(Math.abs(f.scrollTop-i*h)<h*.3)activate(Math.min(i,feed.length))},{passive:true});
+new ResizeObserver(()=>{const f=$('feed');if(f.children[at])f.scrollTo({top:f.children[at].offsetTop,behavior:'instant'})}).observe($('feed'));
+function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;persist();buildFeed()});
+
+/* ---- other screens ---- */
+let panel='';
+function openPanel(p,fromBack){
+  if(p===panel){if(!p)show(0);return}
+  if(p&&!panel)try{history.pushState({p},'')}catch(e){}
+  if(!p&&!fromBack&&history.state?.p){history.back();return}
+  panel=p;stopRec();stop();$('feed').inert=$('tabs').inert=!!p;
+  document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();
+  if(!p&&audio.el&&feed[at])playLine();
+}
+addEventListener('popstate',()=>openPanel('',true));
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
+function drawList(){
+  const ul=$('list');ul.textContent='';drawChips();
+  for(const l of vis()){
+    const li=h('li',feed[at]?.l===l?'cur':''),b=h('button'),u=img(l),d=dueIn(l);let pic=h('span','no');
+    if(u){pic=h('img');pic.loading='lazy';pic.alt='';pic.src=u}
+    const t=h('span','t',l.ja);t.lang='ja';t.append(h('small','','Line '+l.n+' · '+fmt(l.s)));
+    b.append(pic,t,h('span','bx'+(d===0?' due':''),d==null?'New':d===0?'Box '+boxOf(l)[0]+' · due':'Box '+boxOf(l)[0]));
+    b.onclick=()=>{S.tab='ep';S.pos[S.set]=l.n;persist();buildFeed();openPanel('')};li.append(b);ul.append(li);
+  }
+  ul.querySelector('.cur')?.scrollIntoView({block:'center'});
+}
+$('reviewBtn').onclick=()=>{S.tab='you';persist();buildFeed();openPanel('')};
+function drawSet(){
+  const sel=$('setSel');sel.textContent='';
+  for(const id of [BUILT.id,...customIds]){const o=h('option','',sets[id].name);o.value=id;sel.append(o)}
+  sel.value=S.set;$('delSetBtn').hidden=S.set===BUILT.id;$('delSetBtn').dataset.sure='';$('delSetBtn').textContent='Remove this video';
+  $('clipEx').textContent=lines()[0]?.a||'….mp3';$('ytUrl').value=S.yt[S.set]||'';drawChips();showSrc();drawYt();
+}
+function drawChips(){
+  const on=(q,f)=>document.querySelectorAll(q).forEach(b=>b.setAttribute('aria-pressed',f(b)));
+  on('.chip[data-speed]',b=>+b.dataset.speed===+S.speed);on('.chip[data-rep]',b=>+b.dataset.rep===+S.rep);on('.chip[data-f]',b=>b.dataset.f===S.filter);
+  $('autoBtn').setAttribute('aria-pressed',!!S.auto);$('autoNote').textContent=S.auto?(+S.rep?'Works in the In order feed. In For you, lines wait for your swipe.':'With Loop on, a line repeats until you swipe.'):'';
+}
+document.querySelectorAll('.chip[data-speed]').forEach(b=>b.onclick=()=>setSpeed(+b.dataset.speed));
+document.querySelectorAll('.chip[data-rep]').forEach(b=>b.onclick=()=>{S.rep=+b.dataset.rep;persist();drawChips()});
+$('autoBtn').onclick=()=>{S.auto=!S.auto;persist();drawChips()};
+document.querySelectorAll('.chip[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;persist();buildFeed();drawList()});
+function setSpeed(v){S.speed=v;if(audio.el)audio.el.playbackRate=v;persist();drawChips();drawCards()}
+function cycleSpeed(){const o=[1,.85,.75,.6];setSpeed(o[(o.indexOf(+S.speed)+1)%o.length])}
+$('setSel').onchange=e=>{const v=e.target.value;clearAudio();S.set=v;persist();buildFeed();drawSet();loadStored()};
+
+/* ---- audio ---- */
+function showSrc(){
+  $('srcState').textContent=audio.kind==='ep'?'The episode file is loaded.':audio.kind==='clips'?(audio.built?'The audio comes with the app.':many(lines().filter(l=>audio.clips.has(l.a)).length,'line')+' of '+lines().length+' have audio.'):'This video has no audio yet. Add it below.';
+  $('srcBox').open=!audio.kind;
+}
+function setEp(file){useEp(URL.createObjectURL(file),/^video/.test(file.type))}
+function useEp(url,video){
+  const v=$('vid');if(v.src)URL.revokeObjectURL(v.src);
+  v.src=url;$('app').classList.toggle('video',video);
+  audio.kind='ep';audio.el=v;audio.clips=null;audio.built=false;showSrc();refresh();
+}
+function setClips(files){
+  const m=new Map();for(const f of files)m.set(f.name,f);
+  const L=lines();const hit=L.filter(l=>m.has(l.a)).length;
+  if(!hit){status('None of those files match this video. Clip names should look like '+(L[0]?.a||'')+'.');return false}
+  if(audio.clips)for(const u of audio.clips.values())URL.revokeObjectURL(u);
+  const u=new Map();for(const l of L)for(const n of [l.a,l.img])if(n&&m.has(n))u.set(n,URL.createObjectURL(m.get(n)));
+  useClips(u);status(hit+' of '+L.length+' lines have audio.');return true;
+}
+function useClips(u,built){
+  audio.kind='clips';audio.clips=u;audio.built=!!built;audio.el=new Audio();$('app').classList.remove('video');
+  showSrc();refresh();
+}
+function clearAudio(){
+  stop();const v=$('vid');if(v.src){URL.revokeObjectURL(v.src);v.removeAttribute('src');v.load()}$('app').classList.remove('video');
+  if(audio.kind==='clips'){audio.el.removeAttribute('src');audio.el.load()}
+  audio.kind=null;audio.el=null;audio.clips=null;audio.built=false;
+}
+async function upload(id,files,path){
+  uploads++;let n=0,err=null;
+  try{
+    for(const f of files){
+      if(n%10===0)status('Saving '+(files.length>1?(n+1)+' of '+files.length:f.name)+'. Keep the app open.');
+      media[id]=(await api('PUT','/'+id+path(f),f)).audio;n++;
+    }
+  }catch(e){err=e}
+  uploads--;
+  status(err?(files.length>1?n+' of '+files.length+' files were saved. ':'The audio wasn\'t saved. ')+why(err):'Saved in the app.');
+  return !err;
+}
+addEventListener('beforeunload',e=>{if(uploads)e.preventDefault()});
+const keepEp=(id,f)=>srv?upload(id,[f],f=>'/episode/'+encodeURIComponent(f.name)+(/^video/.test(f.type)?'?video=1':'')):idbPut('ep:'+id,{f});
+function keepClips(id,files){
+  const want=new Set(sets[id].lines.flatMap(l=>[l.a,l.img]).filter(Boolean)),keep=files.filter(f=>want.has(f.name));
+  return srv?upload(id,keep,f=>'/clips/'+encodeURIComponent(f.name)):idbPut('clips:'+id,{fs:keep});
+}
+$('epFile').onchange=e=>{const f=e.target.files[0];if(!f)return;e.target.value='';stop();setEp(f);keepEp(S.set,f)};
+$('clipFiles').onchange=e=>{const fs=[...e.target.files];if(!fs.length)return;e.target.value='';stop();if(setClips(fs))keepClips(S.set,fs)};
+
+function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+const paused=on=>{$('app').classList.toggle('paused',on);awake(!on)};
+function stop(){playing++;const el=audio.el;if(el&&!el.paused)el.pause();paused(true)}
+const blocked=e=>{if(e?.name!=='AbortError'&&e?.name!=='NotAllowedError')status('This line\'s audio couldn\'t be played.')};
+function playSeg(l,token){
+  return new Promise(res=>{
+    const el=audio.el;if(!el){res(false);return}
+    const rate=+S.speed||1,bar=$('bar');
+    const setRate=()=>{el.playbackRate=rate;try{el.preservesPitch=true}catch(e){}};
+    if(audio.kind==='clips'){
+      const u=audio.clips.get(l.a);if(!u){status('There\'s no audio for line '+l.n+'.');res(false);return}
+      if(el.src!==u)el.src=u;el.currentTime=0;setRate();
+      el.onended=()=>{if(token===playing)bar.style.width='100%';res(true)};
+      const chk=()=>{if(token!==playing){res(false);return}if(el.duration)bar.style.width=el.currentTime/el.duration*100+'%';if(!el.ended)requestAnimationFrame(chk)};
+      el.play().then(()=>requestAnimationFrame(chk)).catch(e=>{if(token===playing)blocked(e);res(false)});
+      return;
+    }
+    el.onended=()=>res(true);
+    const start=()=>{if(token!==playing){res(false);return}el.currentTime=Math.max(0,l.s-0.05);setRate();el.play().then(()=>{
+      const tick=()=>{if(token!==playing){res(false);return}bar.style.width=Math.min(100,Math.max(0,(el.currentTime-l.s)/(l.e-l.s)*100))+'%';if(el.currentTime>=l.e+0.08||el.ended){el.pause();res(true);return}requestAnimationFrame(tick)};requestAnimationFrame(tick);
+    }).catch(e=>{if(token===playing)blocked(e);res(false)})};
+    if(el.readyState<1)el.addEventListener('loadedmetadata',start,{once:true});else start();
+  });
+}
+async function playLine(){
+  const c=feed[at];if(!c)return;
+  if(!audio.el){openPanel('set');status('Add this video\'s audio first.');return}
+  const token=++playing;paused(false);
+  const reps=+S.rep;let n=0;
+  while(token===playing){
+    const ok=await playSeg(c.l,token);if(!ok||token!==playing)break;n++;
+    if(reps&&n>=reps)break;await wait(700);
+  }
+  if(token!==playing)return;
+  if(S.auto&&S.tab==='ep'&&reps&&n>=reps){await wait(700);if(token===playing)show(at+1,true)}else paused(true);
+}
+function toggle(){if($('app').classList.contains('paused'))playLine();else stop()}
+
+/* ---- recording ---- */
+let rec='',recorder=null,recStream=null,recKey=null,chunks=[];
+async function startRec(kind){
+  if(rec)return false;
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('Recording isn\'t available here. Open this page in Chrome to record.');return false}
+  const c=feed[at];rec=kind;let s;
+  try{s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+  catch(e){rec='';status(e.name==='NotFoundError'?'No microphone found.':droid?'To record, allow the microphone for Shadowing in the phone\'s Settings.':'The microphone isn\'t available. Open this page in Chrome and allow it.');return false}
+  if(feed[at]!==c||panel){s.getTracks().forEach(t=>t.stop());rec='';return false}
+  recStream=s;recKey=S.set+':'+c.l.n;chunks=[];
+  recorder=new MediaRecorder(s);recorder.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+  recorder.onstop=()=>{s.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
+    if(takes[recKey])URL.revokeObjectURL(takes[recKey]);takes[recKey]=URL.createObjectURL(blob);
+    rec='';recorder=null;drawCards();status('Take saved. Tap Compare to hear the original, then you.')};
+  recorder.start();awake(true);drawCards(c.l);return true;
+}
+function stopRec(){if(recorder&&recorder.state!=='inactive')recorder.stop()}
+async function record(){
+  if(rec){stop();stopRec();return}stop();
+  if(await startRec('rec'))status('Recording. Say the line, then tap Stop.');
+}
+async function shadow(){
+  if(rec){stop();stopRec();return}
+  if(!audio.el){playLine();return}
+  stop();if(!await startRec('shadow'))return;
+  status('Speak along with the audio. Headphones help.');
+  const token=++playing,r=recorder;await playSeg(feed[at].l,token);await wait(500);if(r===recorder)stopRec();
+}
+let takeEl=null;
+const playUrl=(u,token)=>new Promise(r=>{const a=takeEl=new Audio(u);a.onended=()=>r();const chk=()=>{if(token!==playing){a.pause();r()}else if(!a.ended)requestAnimationFrame(chk)};a.play().then(chk).catch(()=>r())});
+async function playTake(first){
+  const c=feed[at],u=c&&takes[S.set+':'+c.l.n];if(!u||rec)return;stop();const token=++playing;paused(false);
+  if(first&&audio.el){await playSeg(c.l,token);if(token===playing)await wait(400)}
+  if(token===playing)await playUrl(u,token);
+  if(token===playing)paused(true);
+}
+const mine=()=>playTake(false),compare=()=>playTake(true);
+
+/* ---- YouTube links ---- */
+function ytId(u){u=(u||'').trim();let m=u.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/);return m?m[1]:null}
+function drawYt(){
+  const box=$('ytLink');box.textContent='';const v=S.yt[S.set],id=ytId(v),l=feed[at]?.l;
+  if(v&&!id){box.textContent='That doesn\'t look like a YouTube video link.';return}
+  if(!id||!l)return;const a=h('a','','Open line '+l.n+' on YouTube at '+fmt(l.s));a.href='https://www.youtube.com/watch?v='+id+'&t='+Math.floor(l.s)+'s';a.target='_blank';a.rel='noopener';box.append(a);
+}
+$('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();drawYt()};
+
+/* ---- import ---- */
+function tsec(x){const p=x.split('.').map(Number);if(p.length!==4||p.some(isNaN))return null;return p[0]*3600+p[1]*60+p[2]+p[3]/1000}
+function clean(t){return new DOMParser().parseFromString('<p>'+t.replace(/<br\s*\/?>/gi,' ')+'</p>','text/html').body.textContent.trim()}
+function parseTsv(txt){
+  const rows=txt.split(/\r?\n/).filter(r=>!/^#[a-z ]+:/i.test(r)).map(r=>r.split('\t').map(c=>/^".*"$/s.test(c.trim())?c.trim().slice(1,-1).replace(/""/g,'"'):c)).filter(r=>r.some(c=>c.trim()));
+  if(!rows.length)return[];
+  let head=null;const h0=rows[0].map(c=>c.toLowerCase());
+  if(h0.some(c=>c.startsWith('japanese'))){head={ja:h0.findIndex(c=>c.startsWith('japanese')),r:h0.findIndex(c=>c.includes('shadowing')),note:h0.indexOf('check'),std:h0.findIndex(c=>c.startsWith('standard')),en:h0.findIndex(c=>c.startsWith('english'))};rows.shift()}
+  const out=[];
+  rows.forEach((r,i)=>{
+    let s=null,e=null,a='',img='',ja='';
+    for(const c of r){const m=c.match(/\[sound:([^\]]+)\]/);if(m){a=m[1];const t=a.match(/_(\d+\.\d+\.\d+\.\d+)-(\d+\.\d+\.\d+\.\d+)\.\w+$/);if(t){s=tsec(t[1]);e=tsec(t[2])}}}
+    for(const c of r){const m=c.match(/<img[^>]+src=["']?([^"'> ]+)/i);if(m)img=m[1]}
+    if(s==null)for(const c of r){const m=c.trim().match(/^\d+_\d+_(\d+\.\d+\.\d+\.\d+)$/);if(m){s=tsec(m[1]);break}}
+    if(head&&head.ja>=0)ja=clean(r[head.ja]||'');
+    else{const cand=r.filter(c=>!/\[sound:|<img|^\d+_\d+_[\d.]+$/.test(c.trim())&&/[\u3040-\u30ff\u4e00-\u9fff]/.test(c));ja=clean(cand[cand.length-1]||'')}
+    if(!ja||s==null)return;
+    const g=k=>head&&head[k]>=0?clean(r[head[k]]||''):'';
+    const rate=g('r');out.push({n:out.length+1,ja,r:/^(Good|Fragment|Skip)$/.test(rate)?rate:'Good',note:g('note'),std:g('std'),en:g('en'),s,e,a,...(img&&{img})});
+  });
+  out.sort((x,y)=>x.s-y.s).forEach((l,i)=>{l.n=i+1});
+  out.forEach((l,i)=>{if(l.e==null||l.e<=l.s)l.e=out[i+1]?out[i+1].s:l.s+4});
+  return out;
+}
+let staged=[];
+const isText=f=>/\.(tsv|txt|csv)$/i.test(f.name),isPic=f=>/\.(jpe?g|png|webp)$/i.test(f.name);
+async function readText(f){
+  const b=new Uint8Array(await f.arrayBuffer());
+  const enc=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';
+  try{return new TextDecoder(enc,{fatal:true}).decode(b)}catch(x){return new TextDecoder('shift_jis').decode(b)}
+}
+/* What the chosen files give a script: line clips, one episode file, or nothing. */
+function matchAudio(L){
+  const sound=staged.filter(f=>!isPic(f)),names=new Set(staged.map(f=>f.name)),hit=L.filter(l=>names.has(l.a)).length;
+  return hit?{clips:staged,hit,pics:L.filter(l=>names.has(l.img)).length}:sound.length===1?{ep:sound[0]}:{none:true,extra:sound.length};
+}
+function drawStaged(){
+  const L=parseTsv($('newTsv').value),m=matchAudio(L);
+  $('staged').textContent=!$('newTsv').value.trim()?(staged.length?'Now choose the script too. Select it together with the audio.':''):!L.length?'No lines were found in that script. Each row needs the Japanese and a [sound:…] name or line key with times.':
+    many(L.length,'line')+' found. '+(m.hit?m.hit+' have audio'+(m.pics?' and '+m.pics+' have a picture':'')+'.':m.ep?'Audio: '+m.ep.name+'.':m.extra?'None of the clips match the script.':'No audio chosen yet.');
+}
+$('addFiles').onchange=async e=>{
+  const fs=[...e.target.files];if(!fs.length)return;e.target.value='';const t=fs.find(isText);
+  if(t){$('newTsv').value=await readText(t);if(!$('newName').value.trim())$('newName').value=t.name.replace(/\.\w+$/,'')}
+  const rest=fs.filter(f=>!isText(f));if(rest.length)staged=rest;$('importMsg').textContent='';drawStaged();
+};
+$('newTsv').oninput=drawStaged;
+$('importBtn').onclick=async()=>{
+  const L=parseTsv($('newTsv').value),msg=$('importMsg'),m=matchAudio(L);
+  if(!L.length){msg.textContent='Choose the script first.';return}
+  if(m.none){msg.textContent=m.extra?'None of the clips match this script. Choose the ones exported with it.':'Choose the audio too, so it stays together with the script.';return}
+  const name=$('newName').value.trim()||('Video '+(customIds.length+2));
+  $('importBtn').disabled=true;msg.textContent='';
+  const id='s'+Date.now().toString(36);sets[id]={id,name,lines:L};customIds.push(id);
+  clearAudio();S.set=id;S.tab='you';persist();saveSetDb(sets[id]);buildFeed();
+  if(m.ep)setEp(m.ep);else setClips(m.clips);
+  staged=[];$('newTsv').value='';$('newName').value='';$('staged').textContent='';openPanel('');
+  try{if(srv)await saveSet(id);await(m.ep?keepEp(id,m.ep):keepClips(id,m.clips))}
+  catch(e){status('"'+name+'" is only in this browser for now. '+why(e))}
+  $('importBtn').disabled=false;
+};
+async function saveSet(id){await api('PUT','/'+id,JSON.stringify(sets[id]));saved.add(id);persist()}
+$('delSetBtn').onclick=async()=>{
+  const id=S.set;if(id===BUILT.id)return;
+  if($('delSetBtn').dataset.sure!=='1'){$('delSetBtn').dataset.sure='1';$('delSetBtn').textContent='Tap again to remove "'+sets[id].name+'"';return}
+  if(uploads){status('Wait until the audio is saved, then remove the video.');return}
+  clearAudio();
+  if(srv)try{await api('DELETE','/'+id);saved.delete(id);delete media[id]}
+  catch(e){status('The video wasn\'t removed. '+why(e));loadStored();return}
+  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];S.set=BUILT.id;persist();
+  if(db&&uid)db.doc('data/users/'+uid+'/set_'+id).delete().catch(()=>{});
+  buildFeed();drawSet();loadStored();
+};
+async function saveSetDb(s){if(!db||!uid)return;try{await db.doc('data/users/'+uid+'/set_'+s.id).set({set:JSON.stringify(s)})}catch(e){}}
+
+/* ---- device storage for media ---- */
+function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('shadowing',1);r.onupgradeneeded=()=>r.result.createObjectStore('m');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbPut(k,v){try{const d=await idb();return await new Promise(r=>{const t=d.transaction('m','readwrite');t.objectStore('m').put(v,k);t.oncomplete=()=>r(true);t.onerror=t.onabort=()=>r(false)})}catch(e){return false}}
+async function idbGet(k){try{const d=await idb();return await new Promise(r=>{const q=d.transaction('m').objectStore('m').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})}catch(e){return null}}
+async function loadStored(){
+  const want=S.set;
+  if(srv){
+    const m=media[want];
+    if(m){
+      if(m.kind==='ep')useEp(m.url,m.video);
+      else useClips(new Map(Object.entries(m.clips).map(([k,u])=>[k,new URL(u,location.href).href])));
+      return;
+    }
+  }else{
+    const ep=await idbGet('ep:'+want);if(want!==S.set)return;
+    if(ep?.f){setEp(ep.f);return}
+    const cl=await idbGet('clips:'+want);if(want!==S.set)return;
+    if(cl?.fs?.length){setClips(cl.fs);return}
+  }
+  if(want===BUILT.id&&hasBuilt)useClips(new Map(BUILT.lines.map(l=>[l.a,new URL(builtUrl(l.a),location.href).href])),true);
+}
+/* The built-in audio is missing where only the page itself was copied, such as in a Claude artifact. */
+const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src=builtUrl(BUILT.lines[0].a.replace(/\.\w+$/,'.jpg'))});
+
+/* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(droid){stop();stopRec()}}
+  else if(builtDay!==today()&&!panel&&!rec)buildFeed();
+});
+
+/* ---- keys ---- */
+addEventListener('keydown',e=>{
+  if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Escape'&&panel){openPanel('');return}
+  if(panel||(e.key===' '&&e.target.closest('button:not(.tap)')))return;
+  const k={' ':toggle,ArrowDown:()=>show(at+1,true),ArrowRight:()=>show(at+1,true),ArrowUp:()=>show(at-1,true),ArrowLeft:again,
+    e:()=>meaning(),1:again,2:()=>show(at+1,true),r:record,s:shadow,m:mine,c:compare}[e.key.length===1?e.key.toLowerCase():e.key];
+  if(k&&!e.repeat){e.preventDefault();k()}
+});
+
+/* ---- start ---- */
+async function connectServer(){
+  if(!/^http:$/.test(location.protocol)||!/^(127\.0\.0\.1|localhost)$/.test(location.hostname))return;
+  let x;try{const r=await fetch('api/sets',{signal:AbortSignal.timeout(5000)});if(!r.ok)return;x=await r.json()}catch(e){return}
+  if(x?.app!=='shadowing')return;
+  srv=true;Object.assign(media,x.audio);
+  for(const s of x.sets){if(s.id===BUILT.id)continue;if(!sets[s.id])customIds.push(s.id);sets[s.id]=s;saved.add(s.id)}
+  $('keepNote').textContent=droid?'The app keeps its own copy on this phone, so you only need to pick it once.':'The app saves a copy in its "sets" folder, so you only need to pick it once.';
+  for(const id of customIds)if(!saved.has(id))try{await saveSet(id)}catch(e){}
+  if(x.unreadable.length)status('These videos could not be read: '+x.unreadable.join(', ')+'. Check set.json in their folders.');
+}
+(async()=>{
+[hasBuilt]=await Promise.all([findBuilt(),connectServer()]);
+moveMarks(S.done);delete S.done;
+if(!sets[S.set])S.set=BUILT.id;
+persist();document.querySelector('nav button').setAttribute('aria-pressed',true);
+buildFeed();loadStored();
+  try{
+    const c=window.claude;if(!c?.use)return;
+    const [d,u]=await Promise.all([c.use('db'),c.use('user')]);if(!d||!u)return;
+    const id=await u.id();if(!id)return;db=d;uid=id;
+    const snap=await db.doc('data/users/'+uid+'/state').get();
+    const col=await db.collection('data/users/'+uid).get();
+    for(const s of col.docs){if(!s.id.startsWith('set_'))continue;try{const x=JSON.parse(s.data().set);if(!sets[x.id]){sets[x.id]=x;customIds.push(x.id)}}catch(e){}}
+    if(snap.exists){
+      const r=JSON.parse(snap.data().S||'{}');
+      moveMarks(r.done);
+      for(const id in r.box||{}){const b=S.box[id]??={};for(const n in r.box[id])if(!b[n]||r.box[id][n][1]>b[n][1]||(r.box[id][n][1]===b[n][1]&&(r.at||0)>savedAt))b[n]=r.box[id][n]}
+      if((r.at||0)>savedAt){Object.assign(S.pos,r.pos||{});for(const k of ['speed','filter',...(r.box?['rep']:[]),...(r.v===2?['auto']:[])])if(r[k]!=null)S[k]=r[k]}
+      Object.assign(S.yt,r.yt||{},S.yt);
+    }
+    for(const id of customIds)if(sets[id])saveSetDb(sets[id]);
+    if(!sets[S.set])S.set=BUILT.id;
+    persist();buildFeed();
+  }catch(e){}
+})();
+}

@@ -1,0 +1,72 @@
+# Immersion App (Shadowing practice)
+
+A personal app for practicing spoken Japanese by shadowing. It is a full-screen vertical feed, like TikTok: one line of a video per swipe, playing by itself, with speed and repeat, voice recording for comparison, and review in five boxes. Meanings stay hidden until tapped.
+
+## Structure
+
+- `index.html`: the page, plus the built-in Hikaru set as JSON in `<script id="builtin">`. That one line is about 68 KB, so avoid printing the whole file.
+- `style.css`: styling. Always dark, in a phone-width column.
+- `builtin/hikaru1/`: the audio and picture of every built-in line, named after the line's `a`. They ship inside the Android app. The user wants a script and its audio kept together.
+- `old-design/`: the page before the redesign of 2026-12-27, for reference only.
+- `app.js`: all page logic, inside one `{ }` block so nothing is global. Sections are marked `/* ---- name ---- */`.
+- `server.py`: local server that serves the page, saves uploads and refreshes the page when code changes. Standard library only.
+- `start.bat`: runs `server.py`.
+- `android/`: the Android app. It shows the same page, with a Java copy of the server inside it.
+  - `src/app/shadowing/LocalServer.java`: the phone's version of `server.py`. `MainActivity.java`: the window, file picker and microphone.
+  - `build.py`: builds `shadowing.apk`. No Gradle, no libraries.
+  - `signing.jks`: made by the first build. **Don't delete or replace it:** without it, updates can't install over the app, and uninstalling erases the user's data on the phone.
+- `sets/`: the user's uploads, created on first use. **User data: don't edit or delete it.**
+  - `<id>/set.json`: name and lines. The built-in set (`hikaru1`) appears here only if its audio was replaced.
+  - `<id>/audio.json`: whether the set uses `episode/` or `clips/`.
+  - `.trash/`: sets removed in the app.
+
+A line is `{n, ja, r, note, std, en, s, e, a, img}`: number, Japanese, rating (`Good`, `Fragment` or `Skip`), note, standard Japanese, English, start and end in seconds, clip file name, and picture file name (added sets only).
+
+## Run
+
+Double-click `start.bat`, or run `python server.py`. It opens http://127.0.0.1:8919/. Saving `style.css` updates the page in place; saving `app.js` or `index.html` reloads it. Restart the server after changing `server.py`.
+
+When testing, keep away from the user's uploads:
+
+```
+python server.py --sets <temp folder> --port 8950 --no-browser
+```
+
+Android: `python android/build.py`, then open `android/shadowing.apk` on the phone. Rebuild after changing the page. `--debug` allows inspecting it from `chrome://inspect`. The tools are in `%LOCALAPPDATA%\Android` (`jdk-17` and `Sdk`).
+
+There are no automated tests. Check changes in a browser, including a refresh to confirm that uploads come back.
+
+## Where things are saved
+
+| What | With `server.py` | Without it |
+| --- | --- | --- |
+| Added sets | `sets/` | `localStorage` |
+| Audio | `sets/` | IndexedDB (`shadowing`) |
+| Boxes, position, settings | `localStorage` (`shadowing.v1`) | the same |
+| Voice recordings | nowhere, lost on refresh | the same |
+
+The Android app works like the `server.py` column, with everything in its private storage. Nothing syncs between the phone and the PC.
+
+Browser storage belongs to the address, so `file://`, Live Server and port 8919 each have their own.
+
+## Boxes
+
+Review uses Leitner boxes, not Anki's algorithm; the user asked for this. `S.box[set][n]` is `[box, day of last answer]`, and `STEP` holds the days between reviews: 1, 2, 4, 8, 16. There are no answer buttons. In "For you", swiping up means "Got it": the line moves up one box, at most once a day, and leaves the feed, because the user doesn't want to scroll back to it. Swiping left means "Again": it goes to box 1 and comes round once more a few swipes later. "In order" is for browsing: only swiping left counts there, and "Go to the next line" works only there, so that lines are never answered by themselves. "For you" shows due lines from the lowest box up, then new lines.
+
+## Conventions
+
+- Plain JavaScript with no framework, packages or build step, written compactly, with `$` for `getElementById`. Match the existing style.
+- `S` is the saved state; call `persist()` after changing it. `sets` holds all sets, `audio` is what is loaded now, and `srv` is true when `server.py` is running.
+- Use `textContent` for set and line text.
+
+## Before adding a feature
+
+- **The app must also work without the server:** opened directly as a file, or as a Claude artifact, where `window.claude` provides the database code at the end of `app.js`. Put server features behind `srv`.
+- **The phone shows the same page:** check changes at phone width. `droid` in `app.js` is set there. Change `server.py` and `LocalServer.java` together.
+- **New page file:** add it to `PAGES` in `server.py`, `LocalServer.java` and `android/build.py`; only listed files are served. For live refresh, also add it to `/api/changed`.
+- **Playback:** `playing` is a counter that cancels old playback. Call `stop()` before starting something else, and `clearAudio()` when switching sets.
+- **Feed:** `feed` holds the cards, `at` is the one on screen, and `activate()` runs when it changes. Only nearby cards load pictures. The feed must never move by itself while the user listens, unless they turned on "Go to the next line".
+- **Importing:** the script and its audio are chosen together; `matchAudio()` pairs them. `parseTsv()` accepts Anki TSV exports with a line key or `[sound:…]` times, or rows copied from a shadowing sheet. `.srt` and plain text are not supported.
+- **Uploads:** `server.py` checks set ids and file names, writes to a `.part` file first, and supports range requests, which seeking needs. Allowed file types are in `MEDIA_TYPES`.
+- **Security:** keep the `127.0.0.1` binding and the `Host` and `Origin` checks.
+- The folder is not a git repository. If it becomes one, ignore `android/signing.jks`, `android/shadowing.apk` and `sets/`: the audio comes from other people's videos and can be large.

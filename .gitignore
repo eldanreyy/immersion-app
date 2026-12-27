@@ -1,0 +1,10 @@
+# Signing key: never upload. Losing it means app updates cannot install.
+android/signing.jks
+
+# Built by android/build.py
+android/shadowing.apk
+
+# Personal videos and progress
+sets/
+
+__pycache__/
