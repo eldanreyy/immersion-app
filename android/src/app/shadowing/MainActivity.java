@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
+    private AnkiLink anki;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,6 +54,7 @@ public class MainActivity extends Activity {
             return;
         }
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        server.anki = anki = new AnkiLink(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
@@ -147,6 +149,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code == AnkiLink.ASK) anki.answered();
         if (code != MIC || asking == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) asking.grant(asking.getResources());
         else asking.deny();
@@ -174,6 +177,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (anki != null) {
+            anki.answered();
+            if (server.anki == anki) server.anki = null;
+        }
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }

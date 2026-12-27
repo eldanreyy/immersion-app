@@ -21,6 +21,7 @@
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 2.500L2.500 10.500V21a1 1 0 0 0 1 1H9v-7h6v7h5.500a1 1 0 0 0 1-1V10.500z"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h3v3H3zm5 0h13v3H8zM3 10.500h3v3H3zm5 0h13v3H8zM3 16h3v3H3zm5 0h13v3H8z"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M2 3h20v5H2zM3 9.500h18V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9 12v2h6v-2z"/></symbol>
+  <symbol id="i-voc" viewBox="0 0 24 24"><path d="M5 2h13a1 1 0 0 1 1 1v14H6a1 1 0 0 0 0 3h13v2H6a3 3 0 0 1-3-3V4a2 2 0 0 1 2-2zm3 4v2h7V6zm0 4v2h5v-2z"/></symbol>
   <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h9.200a3 3 0 0 1 5.600 0H20v2h-1.200a3 3 0 0 1-5.600 0H4zM4 16h1.200a3 3 0 0 1 5.600 0H20v2h-9.200a3 3 0 0 1-5.600 0H4z"/></symbol>
 </svg>
 <div id="app">
@@ -73,6 +74,14 @@
     <p id="importMsg" role="status"></p>
   </section>
 
+  <section class="panel" id="p-vocab" hidden aria-label="Vocabs">
+    <h1>Vocabs</h1>
+    <p class="soft" id="vocMsg" role="status"></p>
+    <label class="field" id="vocFind" hidden>Search<input id="vocQ" type="search" autocomplete="off"></label>
+    <ul id="words"></ul>
+    <button class="chip" id="vocBtn">Refresh from AnkiDroid</button>
+  </section>
+
   <section class="panel" id="p-boxes" hidden aria-label="Boxes">
     <h1>Boxes</h1>
     <p id="boxSum"></p>
@@ -103,6 +112,12 @@
       <p class="soft" id="phoneNote"></p>
       <button class="chip" id="phoneBtn">Save for my phone</button>
     </div>
+    <div id="ankiBox" hidden>
+      <h2>AnkiDroid</h2>
+      <p class="soft" id="ankiMsg" role="status">Connect to see your decks here. Nothing in AnkiDroid is changed.</p>
+      <button class="chip" id="ankiBtn">Connect to AnkiDroid</button>
+      <ul id="decks"></ul>
+    </div>
     <button id="delSetBtn" hidden>Remove this video</button>
   </section>
 
@@ -112,6 +127,7 @@
     <button data-p="lines"><svg><use href="#i-list"/></svg>Lines</button>
     <button data-p="add" class="plus" aria-label="Add a video"><b>+</b></button>
     <button data-p="boxes"><svg><use href="#i-box"/></svg>Boxes</button>
+    <button data-p="vocab" id="vocTab" hidden><svg><use href="#i-voc"/></svg>Vocabs</button>
     <button data-p="set"><svg><use href="#i-set"/></svg>Video</button>
   </nav>
 </div>

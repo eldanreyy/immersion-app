@@ -39,6 +39,18 @@ import org.json.JSONObject;
 final class LocalServer {
     interface Pages { InputStream open(String name) throws IOException; }
 
+    /** AnkiDroid, as far as the page needs it. May take long: the first time, the user is asked for permission. */
+    interface Anki {
+        JSONArray decks() throws Refused, JSONException;
+        /** The mature words of the VOCABS deck. */
+        JSONArray vocab() throws Refused, JSONException;
+    }
+
+    /** Why AnkiDroid can't be used, in words for the user. */
+    static final class Refused extends Exception { Refused(String message) { super(message); } }
+
+    volatile Anki anki;
+
     private static final Map<String, String> PAGES = new HashMap<>(), MEDIA = new HashMap<>();
     static {
         PAGES.put("index.html", "text/html; charset=utf-8");
@@ -247,6 +259,13 @@ final class LocalServer {
         String[] p = parts(q);
         if (p.length == 3 && p[0].equals("api") && p[1].equals("youtube")) {
             reply(q, 200, youtubeTracks(checkId(p[2])));
+            return;
+        }
+        if (q.path.equals("/api/anki/decks") || q.path.equals("/api/anki/vocab")) {
+            Anki a = anki;
+            if (a == null) throw new Problem(502, "Open the app again, then try once more.");
+            try { reply(q, 200, q.path.endsWith("decks") ? new JSONObject().put("decks", a.decks()) : new JSONObject().put("words", a.vocab())); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
             return;
         }
         if (q.path.equals("/api/captions")) {

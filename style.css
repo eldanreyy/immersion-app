@@ -59,7 +59,7 @@ svg{fill:currentColor;display:block}
 .time i{display:block;height:100%;width:0;background:#fff}
 
 /* bottom bar */
-nav{position:absolute;left:0;right:0;bottom:0;height:var(--nav);display:grid;grid-template-columns:repeat(5,1fr);background:#000;border-top:1px solid #1d1d24}
+nav{position:absolute;left:0;right:0;bottom:0;height:var(--nav);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#000;border-top:1px solid #1d1d24}
 nav button{display:grid;justify-items:center;align-content:center;font-size:11px;color:#9a9ca8}
 nav svg{width:24px;height:24px}
 nav [aria-pressed=true]{color:#fff}
@@ -122,6 +122,10 @@ a{color:#9fb0ff}
 #boxes li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 #boxes .badge{margin:0}#boxes small{display:block;color:var(--soft)}
 #boxes .num{text-align:right;font-weight:700}
+#words{list-style:none;padding:0;margin:12px 0}#words li{border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 52px}
+#words button{width:100%;min-height:52px;padding:8px 0;text-align:left;font-size:20px;font-weight:500;overflow-wrap:anywhere}
+#words .more{display:block;font-size:15px;font-weight:400;white-space:pre-line}#words .more span{display:block}#words .more .soft{font-size:15px}
+#decks{list-style:none;padding:0;margin:12px 0}#decks li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#decks small{flex:none;color:var(--soft)}
 #delSetBtn{margin-top:26px;color:#ff8d7a}
 #toast{position:absolute;left:12px;right:12px;top:54px;display:flex;align-items:center;gap:12px;padding:4px 14px;min-height:46px;border-radius:10px;background:#26262ff5;font-size:14px;opacity:0;visibility:hidden;transition:opacity .15s;z-index:5}
 #toast.on{opacity:1;visibility:visible}

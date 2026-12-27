@@ -209,7 +209,7 @@ function openPanel(p,fromBack){
   closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();if(p==='watch')showLib();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();if(p==='watch')showLib();if(p==='vocab')openVocab();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
@@ -661,6 +661,41 @@ async function addZips(list){
   try{for(const f of list)await unpack(f);$('importMsg').textContent='';openPanel('')}catch(e){$('importMsg').textContent=why(e)}
   $('importBtn').disabled=false;
 }
+
+/* ---- AnkiDroid ---- */
+/* Only in the Android app: AnkiLink.java reads AnkiDroid, and the app's own server passes it on. */
+$('ankiBox').hidden=$('vocTab').hidden=!droid;
+$('ankiBtn').onclick=async()=>{
+  const b=$('ankiBtn'),msg=$('ankiMsg'),ul=$('decks');b.disabled=true;ul.textContent='';msg.textContent='Connecting… If the phone asks, tap Allow.';
+  try{
+    const {decks}=await ask('anki/decks');msg.textContent='Connected. AnkiDroid has '+many(decks.length,'deck')+'.';b.textContent='Refresh';
+    for(const d of decks){const li=h('li','',d.name);li.append(h('small','',d.due+' due, '+d.fresh+' new'));ul.append(li)}
+  }catch(e){msg.textContent=why(e)}
+  b.disabled=false;
+};
+
+/* The words of the VOCABS deck with an interval of 21 days or more. Like in the feed, the meaning stays hidden until tapped. */
+let words=null,wordsAt=0;
+function openVocab(){if(!words||Date.now()-wordsAt>3e5)loadVocab();else drawVocab()}
+async function loadVocab(){
+  const b=$('vocBtn'),msg=$('vocMsg');if(b.disabled)return;b.disabled=true;msg.textContent='Asking AnkiDroid… If the phone asks, tap Allow.';
+  try{words=(await ask('anki/vocab')).words;wordsAt=Date.now();drawVocab()}catch(e){msg.textContent=why(e)}
+  b.disabled=false;
+}
+function drawVocab(){
+  const q=$('vocQ').value.trim().toLowerCase(),L=q?words.filter(w=>(w.word+'\n'+w.reading+'\n'+w.meaning).toLowerCase().includes(q)):words;
+  $('vocFind').hidden=!words.length;
+  $('vocMsg').textContent=!words.length?'No mature words in VOCABS yet. A word appears here once its interval reaches 21 days.':(q?L.length+' of ':'')+many(words.length,'mature word')+' in VOCABS (interval of 21 days or more).';
+  $('words').replaceChildren(...L.map(w=>{
+    const li=h('li'),b=h('button','',w.word);b.lang='ja';b.setAttribute('aria-expanded',false);
+    b.onclick=()=>{
+      const old=b.querySelector('.more');b.setAttribute('aria-expanded',!old);if(old){old.remove();return}
+      const m=h('span','more');if(w.reading&&w.reading!==w.word)m.append(h('span','soft',w.reading));const en=h('span','',w.meaning||'(no meaning on this card)');en.lang='en';m.append(en);b.append(m);
+    };
+    li.append(b);return li;
+  }));
+}
+$('vocBtn').onclick=loadVocab;$('vocQ').oninput=()=>{if(words)drawVocab()};
 
 /* The built-in audio is missing where only the page itself was copied, such as in a Claude artifact. */
 const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src=builtUrl(BUILT.lines[0].a.replace(/\.\w+$/,'.jpg'))});
