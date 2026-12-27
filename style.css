@@ -69,6 +69,8 @@ nav [aria-pressed=true]{color:#fff}
 #app.wide{max-width:none}
 #app.wide nav{padding:0 max(0px,calc(50% - 240px))}
 #p-watch{display:flex;flex-direction:column;padding:0;background:#000}
+#watchBar{flex:none;display:flex;justify-content:space-between}
+#watchBar button{min-height:44px;padding:0 16px;font-weight:700}
 #stage{position:relative;flex:1;min-height:0}
 #stage>*{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
 #subs{position:relative;flex:none;min-height:clamp(112px,20vh,190px);padding:10px 16px 44px;text-align:center}
@@ -77,8 +79,8 @@ nav [aria-pressed=true]{color:#fff}
 #subEn{font-size:clamp(16px,1.9vw,24px);line-height:1.4;color:#d5d6df}
 #fullBtn{position:absolute;right:12px;bottom:0;min-height:44px;padding:0 8px;font-size:14px;color:var(--soft)}
 #noFilm{width:100%;max-width:480px;margin:0 auto;padding:14px 16px 32px}
-@media(orientation:portrait){#p-watch{justify-content:center}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
-@media(max-height:500px){#subs{min-height:84px;padding:4px 120px 6px}}
+@media(orientation:portrait){#p-watch{justify-content:center}#watchBar{position:absolute;top:0;left:0;right:0;z-index:1}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
+@media(max-height:500px){#watchBar{position:absolute;top:0;left:0;right:0;z-index:1;pointer-events:none;text-shadow:0 1px 4px #000}#watchBar button{pointer-events:auto}#subs{min-height:84px;padding:4px 120px 6px}}
 
 /* other screens */
 .panel{position:absolute;inset:0 0 var(--nav);background:var(--panel);overflow-y:auto;padding:14px 16px 32px}

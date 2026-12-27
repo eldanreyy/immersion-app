@@ -2,7 +2,7 @@
 const $=i=>document.getElementById(i);
 const BUILT=window.BUILTIN;
 const LS='shadowing.v1';
-let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{}};
+let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{},from:{}};
 let sets={[BUILT.id]:BUILT};
 let customIds=[];
 try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){if(x.S&&!x.S.box)delete x.S.rep;if(x.S&&x.S.v!==2)delete x.S.auto;Object.assign(S,x.S||{},{v:2});for(const s of (x.custom||[])){sets[s.id]=s;customIds.push(s.id)}}}catch(e){}
@@ -200,18 +200,19 @@ function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;persist();buildFeed()});
 
 /* ---- other screens ---- */
-let panel='';
+let panel='',leaving=0;
 function openPanel(p,fromBack){
   if(p===panel){if(!p)show(0);return}
   if(p&&!panel)try{history.pushState({p},'')}catch(e){}
-  if(!p&&!fromBack&&history.state?.p){history.back();return}
+  /* Closes right away: YouTube's player can add history entries, and then going back wouldn't reach this page. */
+  if(!p&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
   closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
   if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();if(p==='watch')openWatch();
   if(!p&&audio.el&&feed[at])playLine();
 }
-addEventListener('popstate',()=>openPanel('',true));
+addEventListener('popstate',()=>{if(Date.now()-leaving<1000){leaving=0;if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true)});
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
 function drawList(){
   const ul=$('list');ul.textContent='';drawChips();
@@ -380,15 +381,20 @@ function drawYt(){
 $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();packLink(S.set);drawYt()};
 
 /* ---- watch ---- */
-/* Plays the whole video with subtitles: the episode file if it has a picture, or else the YouTube link.
-   S.watch[set] is where the user stopped, in seconds. */
+/* Plays the whole video with subtitles: the YouTube link, or the saved video.
+   With both, YouTube plays unless S.from[set] is 'file'.    S.watch[set] is where the user stopped, in seconds. */
 let film=null;
+const ownFilm=()=>audio.kind==='ep'&&$('app').classList.contains('video');
+function swap(text,go){const b=$('swapBtn');b.hidden=!text;b.textContent=text;b.onclick=go}
+const useFile=()=>{S.from[S.set]='file';persist();openWatch()};
+function useLink(){delete S.from[S.set];persist();if(ytId(S.yt[S.set]))openWatch();else{noFilm('Paste the YouTube link of this video.');$('filmUrl').focus()}}
 function openWatch(){
-  closeWatch();const v=$('film'),id=ytId(S.yt[S.set]),from=S.watch[S.set]||0,own=audio.kind==='ep'&&$('app').classList.contains('video');
+  closeWatch();const v=$('film'),id=ytId(S.yt[S.set]),from=S.watch[S.set]||0,web=location.protocol!=='file:',own=ownFilm()&&!(id&&web&&S.from[S.set]!=='file');
   if(!own&&!id){noFilm('Add the video to watch it with subtitles.');return}
-  if(!own&&location.protocol==='file:'){noFilm('YouTube only plays here when the app is opened with start.bat. Or choose the video file.');return}
+  if(!own&&!web){noFilm('YouTube only plays here when the app is opened with start.bat. Or choose the video file.');return}
   $('noFilm').hidden=true;$('stage').hidden=$('subs').hidden=false;v.hidden=!own;$('stage').style.aspectRatio='';
   const f=film={set:S.set,t:null,line:null};subs(null);
+  swap(own?'Use YouTube link':ownFilm()?'Use saved video':'',own?useLink:useFile);
   if(own){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>awake(true);v.onpause=()=>{awake(false);persist()};
@@ -409,7 +415,7 @@ function openWatch(){
 function subs(l){if(film.line===l&&l)return;film.line=l;$('subJa').textContent=l?.ja||'';$('subEn').textContent=l?.en||''}
 function noFilm(m){
   closeWatch();if(document.fullscreenElement)document.exitFullscreen();
-  $('stage').hidden=$('subs').hidden=true;$('noFilm').hidden=false;$('filmMsg').textContent=m;$('filmUrl').value=S.yt[S.set]||'';
+  $('stage').hidden=$('subs').hidden=true;$('noFilm').hidden=false;swap(ownFilm()?'Use saved video':'',useFile);$('filmMsg').textContent=m;$('filmUrl').value=S.yt[S.set]||'';
 }
 function closeWatch(){
   if(!film)return;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
@@ -428,11 +434,12 @@ addEventListener('message',e=>{
   if(f.began&&m.info?.currentTime!=null)f.t=m.info.currentTime;
 });
 $('watchBtn').onclick=()=>openPanel('watch');
-$('filmUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();packLink(S.set);if(ytId(e.target.value))openWatch();else $('filmMsg').textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'Add the video to watch it with subtitles.'};
+$('backBtn').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();openPanel('')};
+$('filmUrl').oninput=e=>{S.yt[S.set]=e.target.value;delete S.from[S.set];persist();packLink(S.set);if(ytId(e.target.value))openWatch();else $('filmMsg').textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'Add the video to watch it with subtitles.'};
 $('filmFile').onchange=e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   if(!/^video/.test(f.type)){$('filmMsg').textContent='That file isn\'t a video this browser knows. Try an MP4 file.';return}
-  setEp(f);thenPack(S.set,keepEp(S.set,f));
+  S.from[S.set]='file';persist();setEp(f);thenPack(S.set,keepEp(S.set,f));
 };
 /* The whole screen shows the subtitles too, unlike the video's own full-screen button. */
 $('fullBtn').hidden=!!droid||!document.fullscreenEnabled;
@@ -509,7 +516,7 @@ $('delSetBtn').onclick=async()=>{
   clearAudio();
   if(srv)try{await api('DELETE','/'+id);saved.delete(id);delete media[id]}
   catch(e){status('The video wasn\'t removed. '+why(e));loadStored();return}
-  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];delete S.watch[id];S.set=BUILT.id;persist();
+  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];delete S.watch[id];delete S.from[id];S.set=BUILT.id;persist();
   if(db&&uid)db.doc('data/users/'+uid+'/set_'+id).delete().catch(()=>{});
   buildFeed();drawSet();loadStored();
 };
