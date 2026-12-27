@@ -283,7 +283,7 @@ final class LocalServer {
         throw new Problem(502, code == 429 ? "YouTube is refusing requests for now. Try again later." : "YouTube answered with error " + code + ".");
     }
 
-    /** The subtitles a video has: language, whether YouTube generated them, and where to get them. */
+    /** Title and length of a video, and its subtitles: language, whether YouTube generated them, and where to get them. */
     private static JSONObject youtubeTracks(String video) throws Problem, JSONException {
         // What YouTube's own Android app sends. Newer versions may be needed one day.
         JSONObject app = new JSONObject().put("clientName", "ANDROID").put("clientVersion", "20.10.38").put("hl", "en");
@@ -300,7 +300,9 @@ final class LocalServer {
             JSONObject t = found.getJSONObject(i);
             tracks.put(new JSONObject().put("lang", t.getString("languageCode")).put("auto", t.optString("kind").equals("asr")).put("url", t.getString("baseUrl")));
         }
-        return new JSONObject().put("tracks", tracks);
+        JSONObject about = x.optJSONObject("videoDetails");
+        if (about == null) about = new JSONObject();
+        return new JSONObject().put("title", about.optString("title")).put("length", about.optInt("lengthSeconds")).put("tracks", tracks);
     }
 
     /** Audio and pictures that come with the app. They are small, so they are sent from memory. */

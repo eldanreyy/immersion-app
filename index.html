@@ -35,15 +35,19 @@
   <div class="time" aria-hidden="true"><i id="bar"></i></div>
 
   <section class="panel" id="p-watch" hidden aria-label="Watch">
-    <div id="watchBar"><button id="backBtn">← Back</button><button id="swapBtn" hidden></button></div>
+    <div id="watchBar"><button id="backBtn">← Back</button></div>
     <div id="stage"><video id="film" controls controlslist="nofullscreen" playsinline></video></div>
     <div id="subs"><p id="subJa" lang="ja"></p><p id="subEn"></p><button id="fullBtn">Full screen</button></div>
-    <div id="noFilm">
+    <div id="library">
       <h1>Watch</h1>
-      <p id="filmMsg" role="status"></p>
-      <label class="field">YouTube link<input id="filmUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=…"></label>
-      <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
-      <p class="soft">A video file also becomes the audio you practice with. A YouTube link changes nothing else. YouTube videos play with their own subtitles, so they need Japanese ones made by a person, not auto-generated.</p>
+      <label class="field">Add a YouTube link<input id="filmUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></label>
+      <p class="soft" id="filmMsg" role="status"></p>
+      <ul id="films"></ul>
+      <p id="noFilms">Your YouTube videos will be listed here.</p>
+      <p class="soft">YouTube videos play with their own subtitles, so they need Japanese ones made by a person, not auto-generated.</p>
+      <details><summary>Use a video file for the current set</summary>
+        <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
+        <p class="soft">It also becomes the audio you practice with.</p></details>
     </div>
   </section>
 

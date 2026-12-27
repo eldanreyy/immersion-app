@@ -82,7 +82,7 @@ def ask_youtube(url, data=None):
 
 
 def youtube_tracks(video):
-    """The subtitles a video has: language, whether YouTube generated them, and where to get them."""
+    """Title and length of a video, and its subtitles: language, whether YouTube generated them, and where to get them."""
     question = {"context": {"client": YOUTUBE_APP}, "videoId": video}
     try:
         x = json.loads(ask_youtube("https://www.youtube.com/youtubei/v1/player", json.dumps(question).encode()))
@@ -92,7 +92,9 @@ def youtube_tracks(video):
     if state.get("status") != "OK":
         raise Problem(502, "YouTube says: " + (state.get("reason") or "this video can't be played") + ".")
     tracks = x.get("captions", {}).get("playerCaptionsTracklistRenderer", {}).get("captionTracks", [])
-    return {"tracks": [{"lang": t["languageCode"], "auto": t.get("kind") == "asr", "url": t["baseUrl"]} for t in tracks]}
+    about = x.get("videoDetails", {})
+    return {"title": about.get("title", ""), "length": int(about.get("lengthSeconds") or 0),
+            "tracks": [{"lang": t["languageCode"], "auto": t.get("kind") == "asr", "url": t["baseUrl"]} for t in tracks]}
 
 
 def check_id(value):

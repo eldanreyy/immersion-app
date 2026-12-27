@@ -78,9 +78,18 @@ nav [aria-pressed=true]{color:#fff}
 #subJa{font-size:clamp(23px,3.4vw,42px);line-height:1.35;font-weight:700}
 #subEn{font-size:clamp(16px,1.9vw,24px);line-height:1.4;color:#d5d6df}
 #fullBtn{position:absolute;right:12px;bottom:0;min-height:44px;padding:0 8px;font-size:14px;color:var(--soft)}
-#noFilm{width:100%;max-width:480px;margin:0 auto;padding:14px 16px 32px}
-@media(orientation:portrait){#p-watch{justify-content:center}#watchBar{position:absolute;top:0;left:0;right:0;z-index:1}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
-@media(max-height:500px){#watchBar{position:absolute;top:0;left:0;right:0;z-index:1;pointer-events:none;text-shadow:0 1px 4px #000}#watchBar button{pointer-events:auto}#subs{min-height:84px;padding:4px 120px 6px}}
+#library{width:100%;max-width:720px;margin:0 auto;padding:0 16px 32px}
+#films{list-style:none;margin:12px 0;padding:0}
+#films li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+#films .go{flex:1;display:grid;grid-template-columns:128px 1fr;gap:12px;align-items:center;padding:10px 0;text-align:left}
+#films img,#films .no{width:128px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:var(--chip);display:block}
+#films .t{line-height:1.35;overflow-wrap:anywhere}#films small{display:block;color:var(--soft);font-size:12px;margin-top:2px}
+#films .off img{opacity:.45}
+#films .tags{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;font-size:12px}
+#films .tags span{padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--soft)}#films .tags .yes{color:var(--ok)}
+#films .drop{flex:none;width:44px;height:44px;font-size:22px;color:var(--soft)}
+@media(orientation:portrait){#p-watch.play{justify-content:center}#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:1}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
+@media(max-height:500px){#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:1;pointer-events:none;text-shadow:0 1px 4px #000}#watchBar button{pointer-events:auto}#subs{min-height:84px;padding:4px 120px 6px}}
 
 /* other screens */
 .panel{position:absolute;inset:0 0 var(--nav);background:var(--panel);overflow-y:auto;padding:14px 16px 32px}
