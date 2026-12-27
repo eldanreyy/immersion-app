@@ -13,7 +13,9 @@ let takes={},playing=0;
 
 /* The Android app shows this page too, with its own copy of server.py (see android/). */
 const droid=window.AndroidApp;
-const awake=on=>droid?.awake(on);
+/* A download keeps the screen on too. */
+let wake=false,loading=false;
+const awake=on=>{wake=on;droid?.awake(on||loading)};
 
 /* server.py saves sets and audio in the app's "sets" folder. Without it, the browser keeps them. */
 let srv=false,uploads=0;
@@ -209,11 +211,11 @@ function openPanel(p,fromBack){
   closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();if(p==='watch')showLib();if(p==='vocab')openVocab();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
-  const mine=Date.now()-leaving<1000,playing=!mine&&film;leaving=0;if(playing)showLib();
+  const mine=Date.now()-leaving<1000,playing=!mine&&film;leaving=0;if(playing){if(full)setFull(false);else showLib()}
   if(mine||playing){if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true);
 });
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
@@ -387,6 +389,7 @@ $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;const id=ytId(e.target.value);
 /* A library of YouTube videos, and the saved video of the current set. Tapping one plays all of it with subtitles.
    The saved video uses the set's script. YouTube uses the video's own subtitles, and doesn't play without Japanese ones made by a person.
    S.lib holds {id, title, len, ja, en, at, err}, newest first; ja and en are 'yes', 'auto' or 'no'. It belongs to no set.
+   S.filmSpeed and S.noSubs ({ja, en}) are the player's speed and hidden subtitles.
    S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
 let film=null;
 const ownFilm=()=>audio.kind==='ep'&&$('app').classList.contains('video');
@@ -411,29 +414,71 @@ async function lookAll(){
 }
 function drawLib(){
   const ul=$('films');ul.textContent='';
-  const row=(name,pic,len,ja,en,stop,go,drop,err)=>{
+  const row=(name,pic,len,ja,en,stop,go,drop,err,id)=>{
     const li=h('li'),b=h('button','go'),t=h('span','t',name),tags=h('span','tags');let p=h('span','no');
     if(pic){p=h('img');p.alt='';p.loading='lazy';p.src=pic}
     const say=(l,x)=>tags.append(h('span',x==='yes'?'yes':'',x==='yes'?l+' ✓':x==='auto'?l+': auto-generated only':'No '+l));
     if(len)tags.append(h('span','',long(len)));if(err)tags.append(h('span','',err));else if(ja){say('Japanese',ja);say('English',en)}else tags.append(h('span','','Not checked yet'));
     if(stop>5)t.append(h('small','','Stopped at '+long(stop)));
     t.append(tags);b.append(p,t);b.onclick=go;li.append(b);if(ja&&ja!=='yes')li.className='off';
+    if(id&&pass){
+      if(dl.videos.some(d=>d.id===id))tags.append(h('span','yes','Downloaded'));
+      else if(dl.now?.id!==id){const x=h('button','drop','↓');x.setAttribute('aria-label','Download '+name);x.onclick=()=>download(id);li.append(x)}
+    }
     if(drop){const x=h('button','drop','×');x.setAttribute('aria-label','Remove '+name);x.onclick=drop;li.append(x)}ul.append(li);
   };
   if(ownFilm())row(cur().name+' (saved video)',null,$('vid').duration||0,'yes',lines().some(l=>l.en)?'yes':'no',S.watch[S.set]||0,()=>play(null));
   for(const v of [...library()].sort((a,b)=>b.at-a.at))row(v.title||'YouTube video '+v.id,'https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg',v.len,v.ja,v.en,S.watch['yt:'+v.id]||0,()=>play(v),()=>{
     const i=S.lib.indexOf(v);S.lib.splice(i,1);persist();drawLib();status('Removed from the library.',()=>{S.lib.splice(i,0,v);persist();if(panel==='watch'&&!film)drawLib()});
-  },v.err);
+  },v.err,v.id);
+  drawDl();
   $('noFilms').hidden=!!ul.children.length;
 }
 /* The list, in place of whatever was playing. */
 function showLib(m){
   closeWatch();if(document.fullscreenElement)document.exitFullscreen();
-  $('p-watch').classList.remove('play');$('stage').hidden=$('subs').hidden=true;$('library').hidden=false;$('filmMsg').textContent='';if(m)status(m);drawLib();lookAll();
+  $('p-watch').classList.remove('play');$('stage').hidden=$('subs').hidden=true;$('library').hidden=false;$('filmMsg').textContent='';if(m)status(m);drawLib();lookAll();openDl();
 }
+/* Downloads, only in the Android app: Downloader.java does the work, and the page asks how far it is.
+   YouTube's player can reach AndroidApp too, so each call shows the pass, which only this page can get. */
+let pass='',dl={videos:[],clips:[]},dlT=null;
+async function openDl(){if(!droid||!srv)return;try{pass=pass||(await ask('pass')).pass}catch(e){return}readDl(true)}
+function readDl(redraw){
+  clearTimeout(dlT);const old=dl;dl={videos:[],clips:[],...JSON.parse(droid.downloads(pass))};
+  const busy=!!dl.now||!!dl.cutting;if(loading!==busy){loading=busy;awake(wake)}
+  if(old.cutting&&!dl.cutting)$('clipMsg').textContent=dl.clipProblem||'Saved. It\'s in the list of clips in Watch.';
+  document.querySelectorAll('#clipBox .go').forEach(b=>b.disabled=!!dl.cutting);
+  if(old.now&&!dl.now&&dl.videos.some(d=>d.id===old.now.id))status('Downloaded.');
+  if(panel==='watch'&&!film){if(redraw||old.now?.id!==dl.now?.id||old.cutting!==dl.cutting)drawLib();else drawNow()}
+  if(loading)dlT=setTimeout(readDl,700);
+}
+function download(id){
+  const no=droid.download(pass,'https://www.youtube.com/watch?v='+id);if(no)status(no);readDl(true);if(!no)$('dlNow').scrollIntoView({block:'center'});
+}
+function drawNow(){
+  const n=dl.now,b=$('dlBar');$('dlNow').hidden=!n;$('dlMsg').textContent=dl.problem||'';if(!n)return;
+  $('dlName').textContent=n.title||S.lib.find(v=>v.id===n.id)?.title||'YouTube video '+n.id;
+  $('dlStage').textContent=n.stage+(n.percent>=0?' '+Math.floor(n.percent)+'%':'');if(n.percent>=0)b.value=n.percent;else b.removeAttribute('value');
+}
+function drawDl(){
+  drawNow();$('dlBox').hidden=!dl.videos.length;
+  const row=(title,about,go,drop)=>{
+    const li=h('li'),t=h('button','go',title),x=h('button','chip','Delete');t.append(h('small','',about));t.onclick=go;x.setAttribute('aria-label','Delete '+title);
+    x.onclick=()=>{if(!x.dataset.sure){x.dataset.sure=1;x.textContent='Tap again';return}drop();readDl(true)};
+    li.append(t,x);return li;
+  },mb=n=>n<1e6?Math.max(1,Math.round(n/1024))+' KB':Math.round(n/1048576)+' MB';
+  $('dlList').replaceChildren(...dl.videos.map(d=>{
+    const subs=[d.ja&&'Japanese',d.en&&'English'].filter(Boolean).join(' and ');
+    return row(d.title,long(d.length)+' · '+mb(d.size)+' · '+(subs?subs+' subtitles':'no subtitles')+(d.subsFailed?' (YouTube refused some)':''),()=>play(library().find(v=>v.id===d.id)||d),()=>droid.removeDownload(pass,d.id));
+  }));
+  $('clipsBox').hidden=!dl.clips.length;
+  $('clipList').replaceChildren(...dl.clips.map(c=>row(c.title,tenth(c.start)+' to '+tenth(c.end)+' · '+(c.name.endsWith('m4a')?'Sound':'Video')+' · '+mb(c.size),()=>play({clip:c.name}),()=>droid.removeClip(pass,c.name))));
+}
+$('dlStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
+
 /* The subtitles of a YouTube video: {ja, en}, each a list of {s, e, x}. server.py fetches them, because YouTube doesn't let pages do it. */
 const caps={};
-async function ask(path){const r=await fetch('api/'+path),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
+async function ask(path,method='GET'){const r=await fetch('api/'+path,{method}),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
 async function captions(video){
   const id=video.id;if(caps[id])return caps[id];
   const tracks=await look(video),pick=l=>tracks.find(t=>!t.auto&&t.lang.split('-')[0]===l),ja=pick('ja'),en=pick('en');
@@ -451,40 +496,112 @@ async function captions(video){
   try{c.en=await(en?get(en):get(ja,'&tlang=en'))}catch(e){}
   return caps[id]=c;
 }
+/* The saved subtitles of a downloaded video, in the same form as captions(). */
+async function savedCaptions(id){
+  const d=dl.videos.find(d=>d.id===id),c={ja:[],en:[]},sec=t=>t.split(':').reduce((a,x)=>a*60+ +x,0);
+  if(!d.ja)throw new Error(d.subsFailed?'YouTube refused the subtitles when this was downloaded. Delete it and download it again.':'This video has no Japanese subtitles made by a person, so it isn\'t played.');
+  for(const l of ['ja','en'])if(d[l]){
+    const r=await fetch('videos/'+id+'/'+l+'.vtt');if(!r.ok)throw new Error('The saved subtitles couldn\'t be read. Delete the download and get it again.');
+    for(const b of (await r.text()).replace(/\r/g,'').split(/\n\n+/)){
+      const m=b.match(/^(?:.*\n)?([\d:.]+) --> ([\d:.]+).*\n([^]+)/);if(!m)continue;
+      const x=m[3].replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g,(_,e)=>({amp:'&',lt:'<',gt:'>',nbsp:' '})[e]||'').replace(/[\u200b-\u200f\ufeff]/g,'').trim();
+      if(x)c[l].push({s:sec(m[1]),e:sec(m[2]),x});
+    }
+  }
+  return c;
+}
 let asked=0;
-/* Plays a video of the library, or the saved video. */
+/* Plays a video of the library, the saved video, or {clip}. A downloaded video plays from the phone, also without internet. */
 async function play(video){
-  closeWatch();const v=$('film'),own=!video,id=video?.id,key=own?S.set:'yt:'+id,from=S.watch[key]||0;let cap=null;
-  if(!own){
+  closeWatch();const v=$('film'),own=!video,id=video?.id,clip=video?.clip,got=!!id&&dl.videos.some(d=>d.id===id),file=own||got||!!clip,key=own?S.set:clip?null:'yt:'+id,from=key&&S.watch[key]||0;let cap=null;
+  if(clip)cap={ja:[],en:[]};
+  else if(got){
+    const turn=asked;try{cap=await savedCaptions(id)}catch(e){if(turn===asked&&panel==='watch')status(why(e));return}
+    if(turn!==asked||panel!=='watch')return;status(cap.en.length?'':'This video has no English subtitles.');video.at=Date.now();
+  }else if(!own){
     if(!srv){status('YouTube only plays here when the app is opened with start.bat.');return}
     if(!caps[id])status('Looking for Japanese subtitles…');const turn=asked;
     try{cap=await captions(video)}catch(e){if(turn===asked&&panel==='watch'){status(why(e));drawLib()}return}
     if(turn!==asked||panel!=='watch')return;status(cap.en.length?'':'This video has no English subtitles.');video.at=Date.now();
   }
-  $('library').hidden=true;$('p-watch').classList.add('play');$('stage').hidden=$('subs').hidden=false;v.hidden=!own;$('stage').style.aspectRatio='';
-  const f=film={t:null};subs();
-  if(own){
+  $('library').hidden=true;$('p-watch').classList.add('play');$('stage').hidden=$('subs').hidden=false;v.hidden=$('ctl').hidden=!file;$('p-watch').classList.toggle('local',file);$('stage').style.aspectRatio='';
+  const f=film={t:null,id:got?id:null,cues:own?lines():cap.ja};subs();
+  if(file){
+    startCtl();
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
-    v.onplay=()=>awake(true);v.onpause=()=>{awake(false);persist()};
+    v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
     v.onerror=()=>showLib('This video file can\'t be played here. Try an MP4 file.');
-    v.src=audio.el.src;v.play().catch(()=>{});v.focus();
+    v.src=own?audio.el.src:clip?'clips/'+clip:'videos/'+id+'/video.mp4';v.playbackRate=v.defaultPlaybackRate=S.filmSpeed||1;v.play().catch(()=>{});v.focus();
   }else{
     const y=f.frame=h('iframe');y.title='YouTube video';y.allow='autoplay; encrypted-media';y.referrerPolicy='strict-origin-when-cross-origin';
     y.src='https://www.youtube.com/embed/'+id+'?'+new URLSearchParams({enablejsapi:1,origin:location.origin,autoplay:1,playsinline:1,fs:0,rel:0,start:Math.floor(from)});
     $('stage').append(y);f.since=Date.now();
   }
   f.timer=setInterval(()=>{
-    if(own){if(v.readyState)f.t=v.currentTime;f.ended=v.ended}
+    if(file){if(v.readyState)f.t=v.currentTime;f.ended=v.ended;tickCtl()}
     else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000)showLib('YouTube couldn\'t be reached. Check the internet connection.');if(film!==f)return}
-    if(f.t==null)return;S.watch[key]=f.ended?0:f.t;
+    if(f.t==null)return;if(key)S.watch[key]=f.ended?0:f.t;
     const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
   },100);
 }
 function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x)$(i).textContent=x}
 function closeWatch(){
-  asked++;if(!film)return;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
+  asked++;if(!film)return;if(full)setFull(false);$('ctl').hidden=$('clipBox').hidden=true;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
   v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();awake(false);persist();
 }
+/* ---- the player's controls ---- */
+/* For video files. YouTube's player has its own. f.cues are the lines, f.loop the line that repeats, f.until where Listen stops. */
+const tenth=t=>{t=Math.round(t*10)/10;return fmt(t)+'.'+Math.round(t*10)%10},use=(b,n)=>b.querySelector('use').setAttribute('href','#i-'+n);
+let full=false,idleT=null,cut={s:0,e:0};
+function setFull(on){full=on;$('app').classList.toggle('full',on);droid.fullscreen(on);$('fullBtn').textContent=on?'Exit full screen':'Full screen'}
+function wakeCtl(){clearTimeout(idleT);$('ctl').classList.remove('idle');idleT=setTimeout(()=>{if(!$('film').paused)$('ctl').classList.add('idle')},3000)}
+function startCtl(){
+  $('cSpeed').value=S.filmSpeed||1;$('cClip').hidden=!film.id;$('clipBox').hidden=true;$('cClip').setAttribute('aria-pressed',false);$('cSeek').value=0;
+  $('cPrev').disabled=$('cNext').disabled=$('cLoop').disabled=!film.cues.length;drawSubs();drawLoop();wakeCtl();
+}
+function drawSubs(){for(const [b,p,k] of [['cJa','subJa','ja'],['cEn','subEn','en']]){const off=!!S.noSubs?.[k];$(b).setAttribute('aria-pressed',!off);$(p).hidden=off}}
+const drawLoop=()=>$('cLoop').setAttribute('aria-pressed',!!film.loop);
+function tickCtl(){
+  const v=$('film'),f=film,d=v.duration||0,s=$('cSeek');
+  if(f.until!=null&&v.currentTime>=f.until){f.until=null;v.pause()}
+  if(f.loop&&!v.paused&&(v.currentTime>=f.loop.e+.1||v.ended))v.currentTime=f.loop.s;
+  if(+s.max!==d&&d)s.max=d;if(!f.drag)s.value=v.currentTime;
+  for(const [i,x] of [['cNow',long(f.drag?+s.value:Math.floor(v.currentTime))],['cLen',long(d)]])if($(i).textContent!==x)$(i).textContent=x;
+  const n=v.paused?'play':'pause';if(f.icon!==n){f.icon=n;use($('cPlay'),n);$('cPlay').setAttribute('aria-label',n==='play'?'Play':'Pause')}
+}
+/* Moving by hand ends Listen. A repeating line follows to the new place. */
+function seek(t){const v=$('film'),f=film;f.until=null;v.currentTime=Math.max(0,Math.min(t,v.duration||t));if(f.loop)f.loop=lineAt(v.currentTime)||f.loop;wakeCtl()}
+const lineAt=t=>film.cues.findLast(l=>l.s<=t+.05)||film.cues[0];
+function flip(){const v=$('film');film.until=null;if(v.paused)v.play().catch(()=>{});else v.pause()}
+function hop(d){
+  const t=$('film').currentTime,L=film.cues,i=L.findLastIndex(l=>l.s<=t+.05),to=d>0?L[i+1]:i<0?L[0]:L[t-L[i].s>1.5?i:Math.max(0,i-1)];if(to)seek(to.s);
+}
+$('cPlay').onclick=flip;$('cPrev').onclick=()=>hop(-1);$('cNext').onclick=()=>hop(1);
+$('cBack').onclick=()=>seek($('film').currentTime-5);$('cFwd').onclick=()=>seek($('film').currentTime+5);
+$('cSeek').oninput=()=>{if(film){film.drag=true;wakeCtl()}};$('cSeek').onchange=e=>{if(film){film.drag=false;seek(+e.target.value)}};
+$('cSpeed').onchange=e=>{S.filmSpeed=+e.target.value;persist();const v=$('film');v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl()};
+$('cLoop').onclick=()=>{film.loop=film.loop?null:lineAt($('film').currentTime);drawLoop();wakeCtl()};
+for(const [b,k] of [['cJa','ja'],['cEn','en']])$(b).onclick=()=>{S.noSubs={...S.noSubs,[k]:!S.noSubs?.[k]};persist();drawSubs();wakeCtl()};
+/* Where the controls lie on the picture, the first tap only shows them. */
+$('film').onclick=()=>{if(!film)return;if($('ctl').classList.contains('idle')&&matchMedia('(max-height:500px)').matches)wakeCtl();else flip()};
+
+/* Cutting a clip out of a downloaded video. Downloader.java adds 0.25 s on both sides, so Listen does too. */
+const drawCut=()=>document.querySelectorAll('.cut').forEach(r=>r.querySelector('b').textContent=tenth(cut[r.dataset.k]));
+function cutLine(){const l=film.cues.length?lineAt($('film').currentTime):null,t=$('film').currentTime;cut=l?{s:l.s,e:l.e}:{s:t,e:t+3};$('clipMsg').textContent='';drawCut()}
+$('cClip').onclick=()=>{const b=$('clipBox');b.hidden=!b.hidden;$('cClip').setAttribute('aria-pressed',!b.hidden);if(!b.hidden){cutLine();b.scrollIntoView({block:'end'})}};
+$('clipLine').onclick=cutLine;
+document.querySelectorAll('.cut').forEach(r=>{
+  const k=r.dataset.k,set=t=>{cut[k]=Math.max(0,Math.min(t,$('film').duration||t));$('clipMsg').textContent='';drawCut()};
+  r.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>set(cut[k]+ +b.dataset.d));r.querySelector('[data-now]').onclick=()=>set($('film').currentTime);
+});
+$('clipTry').onclick=()=>{
+  if(cut.e<=cut.s){$('clipMsg').textContent='The end must be after the start.';return}
+  film.loop=null;drawLoop();seek(cut.s-.25);film.until=cut.e+.25;$('film').play().catch(()=>{});
+};
+document.querySelectorAll('#clipBox .go').forEach(b=>b.onclick=()=>{
+  const no=droid.clip(pass,film.id,cut.s,cut.e,!!b.dataset.sound);$('clipMsg').textContent=no||'Cutting…';if(!no)readDl();
+});
+
 function pauseWatch(){if(!film)return;if(film.frame)tell({event:'command',func:'pauseVideo',args:[]});else $('film').pause()}
 /* YouTube's player reports its time and problems in messages, so its script isn't needed. */
 const tell=m=>film.frame.contentWindow?.postMessage(JSON.stringify({id:1,channel:'widget',...m}),'https://www.youtube.com');
@@ -513,8 +630,8 @@ $('filmFile').onchange=e=>{
   setEp(f);thenPack(S.set,keepEp(S.set,f));
 };
 /* The whole screen shows the subtitles too, unlike the video's own full-screen button. */
-$('fullBtn').hidden=!!droid||!document.fullscreenEnabled;
-$('fullBtn').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('p-watch').requestFullscreen().catch(()=>status('The browser didn\'t allow full screen.'));
+$('fullBtn').hidden=droid?!droid.fullscreen:!document.fullscreenEnabled;
+$('fullBtn').onclick=()=>droid?setFull(!full):document.fullscreenElement?document.exitFullscreen():$('p-watch').requestFullscreen().catch(()=>status('The browser didn\'t allow full screen.'));
 document.addEventListener('fullscreenchange',()=>{$('fullBtn').textContent=document.fullscreenElement?'Exit full screen':'Full screen'});
 addEventListener('pagehide',()=>{if(film)persist()});
 
@@ -697,6 +814,26 @@ function drawVocab(){
 }
 $('vocBtn').onclick=loadVocab;$('vocQ').oninput=()=>{if(words)drawVocab()};
 
+/* ---- YouTube downloader ---- */
+/* Only in the Android app: Downloader.java runs yt-dlp and ffmpeg. YouTube changes often, so yt-dlp needs updates. */
+$('ytdlpBox').hidden=!droid;
+let tools=null;
+const toolText=()=>'yt-dlp '+tools.ytdlp+', ffmpeg '+tools.ffmpeg+'.';
+async function showYtdlp(){
+  const b=$('ytdlpBtn'),msg=$('ytdlpMsg');if(!droid||b.disabled||tools)return;
+  b.disabled=true;msg.textContent='Starting… The first time takes up to a minute.';
+  try{tools=await ask('ytdlp');msg.textContent=toolText()}catch(e){msg.textContent=why(e)}
+  b.disabled=false;
+}
+$('ytdlpBtn').onclick=async()=>{
+  const b=$('ytdlpBtn'),msg=$('ytdlpMsg');b.disabled=true;msg.textContent='Updating…';
+  try{
+    const x=await ask('ytdlp','PUT');tools={...(tools||await ask('ytdlp')),ytdlp:x.ytdlp};
+    msg.textContent=(x.updated?'Updated. ':'Already the newest. ')+toolText();
+  }catch(e){msg.textContent=why(e)}
+  b.disabled=false;
+};
+
 /* The built-in audio is missing where only the page itself was copied, such as in a Claude artifact. */
 const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src=builtUrl(BUILT.lines[0].a.replace(/\.\w+$/,'.jpg'))});
 
@@ -710,6 +847,10 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('keydown',e=>{
   if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.key==='Escape'&&panel){if(film)showLib();else openPanel('');return}
+  if(film&&!film.frame){
+    const k={' ':flip,ArrowLeft:()=>seek($('film').currentTime-5),ArrowRight:()=>seek($('film').currentTime+5),ArrowUp:()=>hop(-1),ArrowDown:()=>hop(1)}[e.key];
+    if(k&&!(e.key===' '&&e.target.closest('button'))){e.preventDefault();k()}return;
+  }
   if(panel||(e.key===' '&&e.target.closest('button:not(.tap)')))return;
   const k={' ':toggle,ArrowDown:()=>show(at+1,true),ArrowRight:()=>show(at+1,true),ArrowUp:()=>show(at-1,true),ArrowLeft:again,
     e:()=>meaning(),1:again,2:()=>show(at+1,true),r:record,s:shadow,m:mine,c:compare}[e.key.length===1?e.key.toLowerCase():e.key];

@@ -87,9 +87,26 @@ nav [aria-pressed=true]{color:#fff}
 #films .off img{opacity:.45}
 #films .tags{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;font-size:12px}
 #films .tags span{padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--soft)}#films .tags .yes{color:var(--ok)}
+#dlNow{padding:12px 14px;border-radius:10px;background:var(--chip);overflow-wrap:anywhere}#dlNow p{margin:6px 0}#dlNow .chip{background:var(--panel)}
+#dlBar{width:100%;accent-color:var(--acc)}#dlMsg:empty{display:none}
+#dlList,#clipList{list-style:none;margin:12px 0;padding:0}:is(#dlList,#clipList) li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}:is(#dlList,#clipList) .go{flex:1;min-height:44px;text-align:left;overflow-wrap:anywhere;line-height:1.35}:is(#dlList,#clipList) small{display:block;color:var(--soft);font-size:12px;margin-top:2px}
 #films .drop{flex:none;width:44px;height:44px;font-size:22px;color:var(--soft)}
-@media(orientation:portrait){#p-watch.play{justify-content:center}#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:1}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
-@media(max-height:500px){#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:1;pointer-events:none;text-shadow:0 1px 4px #000}#watchBar button{pointer-events:auto}#subs{min-height:84px;padding:4px 120px 6px}}
+/* the player's controls: under the subtitles, or on top of the picture where the screen is too low for that */
+#ctl,#clipBox{flex:none;width:100%;max-width:760px;margin:0 auto;padding:0 12px 10px}
+.seek{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.seek input{flex:1;height:36px;margin:0;accent-color:var(--acc)}
+.keysRow{display:flex;justify-content:center;align-items:center;gap:10px}
+.keysRow button{display:grid;place-items:center;width:52px;height:52px;font-size:17px;font-weight:700;border-radius:50%}.keysRow svg{width:26px;height:26px}
+#cPlay{width:60px;height:60px;background:#fff;color:#000}#cPlay svg{width:30px;height:30px}
+.opts{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:8px}
+#ctl .chip,#clipBox .chip{padding:0 9px}#cSpeed{border:0}#cSpeed option{background:var(--chip)}
+#clipBox{border-top:1px solid var(--line);padding-top:8px}#clipBox p{margin:8px 0 0;text-align:center}#clipBox p:empty{display:none}
+.cut{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:6px}.cut span{width:38px;font-size:14px;color:var(--soft)}.cut b{width:74px;text-align:center;font-variant-numeric:tabular-nums}
+#clipBox .go{background:var(--acc);font-weight:700}#clipBox :disabled{opacity:.5}
+#p-watch.local #subs{padding-bottom:10px}#p-watch.local #fullBtn{position:static}
+#app.full{--nav:0px}#app.full nav{display:none}
+@media(orientation:portrait){#p-watch.play{justify-content:safe center}#p-watch.local #subs{min-height:130px}#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:1}#stage{flex:0 1 auto;aspect-ratio:16/9;max-height:65%}#subs{min-height:190px}}
+@media(max-height:500px){#ctl{position:absolute;z-index:1;top:0;left:0;right:0;max-width:none;padding:44px 16px 24px;background:linear-gradient(#000d 70%,#0000);transition:opacity .2s}#ctl .opts{margin-top:4px}#ctl.idle{opacity:0;pointer-events:none}#cClip,#clipBox{display:none!important}#p-watch.local #fullBtn{position:absolute}#p-watch.play #watchBar{position:absolute;top:0;left:0;right:0;z-index:2;pointer-events:none;text-shadow:0 1px 4px #000}#watchBar button{pointer-events:auto}#subs{min-height:84px;padding:4px 120px 6px}}
 
 /* other screens */
 .panel{position:absolute;inset:0 0 var(--nav);background:var(--panel);overflow-y:auto;padding:14px 16px 32px}

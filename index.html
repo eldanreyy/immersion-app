@@ -13,6 +13,9 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.500z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M5 5h2.500v14H5zM19 5.500v13a.800.800 0 0 1-1.200.700L8.500 12.700a.800.800 0 0 1 0-1.400l9.300-6.500a.800.800 0 0 1 1.200.700z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M16.500 5H19v14h-2.500zM5 5.500v13a.800.800 0 0 0 1.200.700l9.300-6.500a.800.800 0 0 0 0-1.400L6.200 4.800A.800.800 0 0 0 5 5.500z"/></symbol>
   <symbol id="i-mean" viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 5v2h10V8zm0 4v2h7v-2z"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a4 4 0 0 1 4 4v5a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4zM5 11h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.900V21h3v2H8v-2h3v-3.100A7 7 0 0 1 5 11z"/></symbol>
   <symbol id="i-shadow" viewBox="0 0 24 24"><path d="M9 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM1 20c0-4 4-6.500 8-6.500s8 2.500 8 6.500v1H1zM16 3.500a4 4 0 0 1 0 7.500 6 6 0 0 0 0-7.500zM18 14c3 .800 5 3 5 6v1h-4v-1c0-2.300-.400-4.300-1-6z"/></symbol>
@@ -37,14 +40,30 @@
 
   <section class="panel" id="p-watch" hidden aria-label="Watch">
     <div id="watchBar"><button id="backBtn">← Back</button></div>
-    <div id="stage"><video id="film" controls controlslist="nofullscreen" playsinline></video></div>
+    <div id="stage"><video id="film" playsinline></video></div>
     <div id="subs"><p id="subJa" lang="ja"></p><p id="subEn"></p><button id="fullBtn">Full screen</button></div>
+    <div id="ctl" hidden>
+      <div class="seek"><span id="cNow">0:00</span><input id="cSeek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position"><span id="cLen">0:00</span></div>
+      <div class="keysRow"><button id="cPrev" aria-label="Previous line"><svg><use href="#i-prev"/></svg></button><button id="cBack" aria-label="Back 5 seconds">−5</button><button id="cPlay" aria-label="Play"><svg><use href="#i-play"/></svg></button><button id="cFwd" aria-label="Forward 5 seconds">+5</button><button id="cNext" aria-label="Next line"><svg><use href="#i-next"/></svg></button></div>
+      <div class="opts"><select id="cSpeed" class="chip" aria-label="Speed"><option value="0.6">0.6×</option><option value="0.75">0.75×</option><option value="0.85">0.85×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select><button class="chip" id="cLoop">Repeat line</button><button class="chip" id="cJa" lang="ja" aria-label="Japanese subtitles">日本語</button><button class="chip" id="cEn" aria-label="English subtitles">English</button><button class="chip" id="cClip">Clip</button></div>
+    </div>
+    <div id="clipBox" hidden>
+      <div class="cut" data-k="s"><span>Start</span><button class="chip" data-d="-0.1" aria-label="Start earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="Start later">+</button><button class="chip" data-now>Set to now</button></div>
+      <div class="cut" data-k="e"><span>End</span><button class="chip" data-d="-0.1" aria-label="End earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="End later">+</button><button class="chip" data-now>Set to now</button></div>
+      <div class="opts"><button class="chip" id="clipLine">Use this line</button><button class="chip" id="clipTry">Listen</button><button class="chip go" data-sound="">Save video</button><button class="chip go" data-sound="1">Save sound</button></div>
+      <p class="soft" id="clipMsg" role="status"></p>
+    </div>
     <div id="library">
       <h1>Watch</h1>
       <label class="field">Add a YouTube link<input id="filmUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></label>
       <p class="soft" id="filmMsg" role="status"></p>
+      <div id="dlNow" hidden><b id="dlName"></b><p id="dlStage" role="status"></p><progress id="dlBar" max="100"></progress>
+        <p class="soft">Keep the app open until it's done.</p><button class="chip" id="dlStop">Cancel</button></div>
+      <p id="dlMsg" role="alert"></p>
       <ul id="films"></ul>
       <p id="noFilms">Your YouTube videos will be listed here.</p>
+      <div id="dlBox" hidden><h2>Downloaded on this phone</h2><ul id="dlList"></ul></div>
+      <div id="clipsBox" hidden><h2>Clips</h2><ul id="clipList"></ul></div>
       <p class="soft">YouTube videos play with their own subtitles, so they need Japanese ones made by a person, not auto-generated.</p>
       <details><summary>Use a video file for the current set</summary>
         <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
@@ -117,6 +136,11 @@
       <p class="soft" id="ankiMsg" role="status">Connect to see your decks here. Nothing in AnkiDroid is changed.</p>
       <button class="chip" id="ankiBtn">Connect to AnkiDroid</button>
       <ul id="decks"></ul>
+    </div>
+    <div id="ytdlpBox" hidden>
+      <h2>YouTube downloader</h2>
+      <p class="soft" id="ytdlpMsg" role="status"></p>
+      <button class="chip" id="ytdlpBtn">Update yt-dlp</button>
     </div>
     <button id="delSetBtn" hidden>Remove this video</button>
   </section>

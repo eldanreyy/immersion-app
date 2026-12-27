@@ -6,11 +6,13 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -25,6 +27,7 @@ import android.webkit.WebViewClient;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
+import org.json.JSONException;
 
 /** Shows the same page as the PC version, served by LocalServer inside the app. */
 public class MainActivity extends Activity {
@@ -32,8 +35,9 @@ public class MainActivity extends Activity {
     private static final int PORT = 8919;
     private static final String HOME = "http://127.0.0.1:" + PORT + "/";
     private static final int PICK = 1, MIC = 2;
-    private static final String KEY = UUID.randomUUID().toString();
+    private static final String KEY = UUID.randomUUID().toString(), PASS = UUID.randomUUID().toString();
     private static LocalServer server;
+    private static Downloader downloader;
 
     private WebView web;
     private ValueCallback<Uri[]> picking;
@@ -47,6 +51,8 @@ public class MainActivity extends Activity {
             if (server == null) {
                 server = new LocalServer(PORT, new File(getFilesDir(), "sets"), getApplicationContext().getAssets()::open, KEY);
                 server.tidy();
+                server.pass = PASS;
+                server.tools = downloader = new Downloader(getApplicationContext());
             }
         } catch (IOException e) {
             new AlertDialog.Builder(this).setMessage("Another app is using the connection Shadowing needs (port " + PORT + "). Close that app or restart the phone, then try again.")
@@ -72,7 +78,10 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** What app.js can call. YouTube's player in Watch can reach it too, so keep it harmless. */
+    /**
+     * What app.js can call. YouTube's player in Watch can reach it too, so anything that isn't harmless must
+     * ask for the pass, which only the page itself can get, from /api/pass. The page waits while these run.
+     */
     private final class Bridge {
         @JavascriptInterface
         public void awake(boolean on) {
@@ -81,6 +90,41 @@ public class MainActivity extends Activity {
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }
+
+        /** Hides Android's bars and turns the screen sideways. */
+        @JavascriptInterface
+        public void fullscreen(boolean on) {
+            runOnUiThread(() -> {
+                setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+            });
+        }
+
+        /** Cuts a clip from a downloaded video, times in seconds. Returns "" or why it can't start. */
+        @JavascriptInterface
+        public String clip(String pass, String id, double start, double end, boolean soundOnly) {
+            return PASS.equals(pass) ? downloader.clip(id, start, end, soundOnly) : "Not allowed.";
+        }
+
+        @JavascriptInterface
+        public void removeClip(String pass, String name) { if (PASS.equals(pass)) downloader.removeClip(name); }
+
+        /** Starts downloading a YouTube video. Returns "" or why it can't start. */
+        @JavascriptInterface
+        public String download(String pass, String url) { return PASS.equals(pass) ? downloader.download(url) : "Not allowed."; }
+
+        /** The progress and the downloaded videos, as JSON. */
+        @JavascriptInterface
+        public String downloads(String pass) {
+            try { return PASS.equals(pass) ? downloader.downloads().toString() : "{}"; }
+            catch (JSONException e) { return "{}"; }
+        }
+
+        @JavascriptInterface
+        public void cancelDownload(String pass) { if (PASS.equals(pass)) downloader.cancel(); }
+
+        @JavascriptInterface
+        public void removeDownload(String pass, String id) { if (PASS.equals(pass)) downloader.remove(id); }
     }
 
     private final class Client extends WebViewClient {

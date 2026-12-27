@@ -46,10 +46,20 @@ final class LocalServer {
         JSONArray vocab() throws Refused, JSONException;
     }
 
-    /** Why AnkiDroid can't be used, in words for the user. */
+    /** yt-dlp and ffmpeg. Both calls take seconds, and more right after an install. */
+    interface Tools {
+        JSONObject versions() throws Refused, JSONException;
+        /** Gets the newest yt-dlp. */
+        JSONObject update() throws Refused, JSONException;
+    }
+
+    /** Why AnkiDroid or the downloader can't be used, in words for the user. */
     static final class Refused extends Exception { Refused(String message) { super(message); } }
 
     volatile Anki anki;
+    volatile Tools tools;
+    /** What the page must show to use the downloads in the AndroidApp bridge. Other sites in the page can't read it here. */
+    volatile String pass = "";
 
     private static final Map<String, String> PAGES = new HashMap<>(), MEDIA = new HashMap<>();
     static {
@@ -268,10 +278,32 @@ final class LocalServer {
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
             return;
         }
+        if (q.path.equals("/api/pass")) {
+            reply(q, 200, new JSONObject().put("pass", pass));
+            return;
+        }
+        if (q.path.equals("/api/ytdlp")) {
+            try { reply(q, 200, tools().versions()); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
         if (q.path.equals("/api/captions")) {
             String url = q.query.startsWith("url=") ? URLDecoder.decode(q.query.substring(4), "UTF-8") : "";
             if (!url.startsWith("https://www.youtube.com/api/timedtext?")) throw new Problem(400, "Bad address.");
             reply(q, 200, askYoutube(url, null), "application/json; charset=utf-8");
+            return;
+        }
+        // Downloaded videos and clips, made by Downloader.
+        if (p.length == 3 && p[0].equals("videos") && p[1].matches("[\\w-]{11}")) {
+            File file = new File(new File(new File(root.getParentFile(), "videos"), p[1]), p[2]);
+            if (p[2].equals("video.mp4")) { sendMedia(q, file); return; }
+            if ((p[2].equals("ja.vtt") || p[2].equals("en.vtt")) && file.isFile()) {
+                reply(q, 200, readText(file).getBytes(StandardCharsets.UTF_8), "text/vtt; charset=utf-8");
+                return;
+            }
+        }
+        if (p.length == 2 && p[0].equals("clips") && p[1].matches("[\\w-]{11}_\\d+-\\d+\\.(mp4|m4a)")) {
+            sendMedia(q, new File(new File(root.getParentFile(), "clips"), p[1]));
             return;
         }
         if (p.length == 3 && p[0].equals("builtin")) {
@@ -280,6 +312,12 @@ final class LocalServer {
         }
         if (p.length != 4 || !p[0].equals("media") || !(p[2].equals("episode") || p[2].equals("clips"))) throw new Problem(404, "Not found.");
         sendMedia(q, new File(new File(new File(root, checkId(p[1])), p[2]), safeName(p[3])));
+    }
+
+    private Tools tools() throws Problem {
+        Tools t = tools;
+        if (t == null) throw new Problem(502, "Open the app again, then try once more.");
+        return t;
     }
 
     private static byte[] askYoutube(String url, String data) throws Problem {
@@ -420,6 +458,11 @@ final class LocalServer {
     }
 
     private void put(Request q) throws IOException, Problem, JSONException {
+        if (q.path.equals("/api/ytdlp")) {
+            try { reply(q, 200, tools().update()); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
         String[] p = parts(q);
         if (p.length < 3 || !p[0].equals("api") || !p[1].equals("sets")) throw new Problem(404, "Not found.");
         String id = checkId(p[2]);
@@ -485,12 +528,12 @@ final class LocalServer {
         }
     }
 
-    private static void deleteAll(File f) throws IOException {
+    static void deleteAll(File f) throws IOException {
         for (File x : list(f)) deleteAll(x);
         if (f.exists() && !f.delete()) throw new IOException("in use");
     }
 
-    private static File[] list(File folder) {
+    static File[] list(File folder) {
         File[] found = folder.listFiles();
         if (found == null) return new File[0];
         Arrays.sort(found);

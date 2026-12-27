@@ -15,6 +15,7 @@
         android:icon="@mipmap/icon"
         android:theme="@style/App"
         android:allowBackup="false"
+        android:extractNativeLibs="true"
         android:networkSecurityConfig="@xml/network">
         <activity
             android:name=".MainActivity"
