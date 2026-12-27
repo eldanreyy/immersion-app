@@ -1,6 +1,6 @@
 # Immersion App (Shadowing practice)
 
-A personal app for practicing spoken Japanese by shadowing. It is a full-screen vertical feed, like TikTok: one line of a video per swipe, playing by itself, with speed and repeat, voice recording for comparison, and review in five boxes. Meanings stay hidden until tapped.
+A personal app for practicing spoken Japanese by shadowing. It is a full-screen vertical feed, like TikTok: one line of a video per swipe, playing by itself, with speed and repeat, voice recording for comparison, and review in five boxes. Meanings stay hidden until tapped. Watch plays the whole video instead, with the Japanese and English under it.
 
 ## Structure
 
@@ -42,7 +42,7 @@ There are no automated tests. Check changes in a browser, including a refresh to
 | --- | --- | --- |
 | Added sets | `sets/` | `localStorage` |
 | Audio | `sets/` | IndexedDB (`shadowing`) |
-| Boxes, position, settings | `localStorage` (`shadowing.v1`) | the same |
+| Boxes, position, settings, place in Watch | `localStorage` (`shadowing.v1`) | the same |
 | Voice recordings | nowhere, lost on refresh | the same |
 
 The Android app works like the `server.py` column, with everything in its private storage. Nothing syncs between the phone and the PC.
@@ -66,6 +66,7 @@ Review uses Leitner boxes, not Anki's algorithm; the user asked for this. `S.box
 - **New page file:** add it to `PAGES` in `server.py`, `LocalServer.java` and `android/build.py`; only listed files are served. For live refresh, also add it to `/api/changed`.
 - **Playback:** `playing` is a counter that cancels old playback. Call `stop()` before starting something else, and `clearAudio()` when switching sets.
 - **Feed:** `feed` holds the cards, `at` is the one on screen, and `activate()` runs when it changes. Only nearby cards load pictures. The feed must never move by itself while the user listens, unless they turned on "Go to the next line".
+- **Watch:** a panel with its own `<video id="film">`, or YouTube's player in an iframe that reports its time through `postMessage`. `film` is what is open, and `closeWatch()` ends it. It shows every line whatever the filter, with the English always visible, because the user asked for that. YouTube doesn't play from `file://`.
 - **Importing:** the script and its audio are chosen together; `matchAudio()` pairs them. `parseTsv()` accepts Anki TSV exports with a line key or `[sound:…]` times, or rows copied from a shadowing sheet. `.srt` and plain text are not supported.
 - **Uploads:** `server.py` checks set ids and file names, writes to a `.part` file first, and supports range requests, which seeking needs. Allowed file types are in `MEDIA_TYPES`.
 - **Security:** keep the `127.0.0.1` binding and the `Host` and `Origin` checks.

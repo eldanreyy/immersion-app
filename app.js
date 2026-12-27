@@ -2,7 +2,7 @@
 const $=i=>document.getElementById(i);
 const BUILT=JSON.parse($('builtin').textContent);
 const LS='shadowing.v1';
-let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{}};
+let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{}};
 let sets={[BUILT.id]:BUILT};
 let customIds=[];
 try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){if(x.S&&!x.S.box)delete x.S.rep;if(x.S&&x.S.v!==2)delete x.S.auto;Object.assign(S,x.S||{},{v:2});for(const s of (x.custom||[])){sets[s.id]=s;customIds.push(s.id)}}}catch(e){}
@@ -205,10 +205,10 @@ function openPanel(p,fromBack){
   if(p===panel){if(!p)show(0);return}
   if(p&&!panel)try{history.pushState({p},'')}catch(e){}
   if(!p&&!fromBack&&history.state?.p){history.back();return}
-  panel=p;stopRec();stop();$('feed').inert=$('tabs').inert=!!p;
+  closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set')drawSet();if(p==='watch')openWatch();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>openPanel('',true));
@@ -254,6 +254,7 @@ function useEp(url,video){
   const v=$('vid');if(v.src)URL.revokeObjectURL(v.src);
   v.src=url;$('app').classList.toggle('video',video);
   audio.kind='ep';audio.el=v;audio.clips=null;audio.built=false;showSrc();refresh();
+  if(panel==='watch')openWatch();
 }
 function setClips(files){
   const m=new Map();for(const f of files)m.set(f.name,f);
@@ -378,6 +379,67 @@ function drawYt(){
 }
 $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();drawYt()};
 
+/* ---- watch ---- */
+/* Plays the whole video with subtitles: the episode file if it has a picture, or else the YouTube link.
+   S.watch[set] is where the user stopped, in seconds. */
+let film=null;
+function openWatch(){
+  closeWatch();const v=$('film'),id=ytId(S.yt[S.set]),from=S.watch[S.set]||0,own=audio.kind==='ep'&&$('app').classList.contains('video');
+  if(!own&&!id){noFilm('Add the video to watch it with subtitles.');return}
+  if(!own&&location.protocol==='file:'){noFilm('YouTube only plays here when the app is opened with start.bat. Or choose the video file.');return}
+  $('noFilm').hidden=true;$('stage').hidden=$('subs').hidden=false;v.hidden=!own;$('stage').style.aspectRatio='';
+  const f=film={set:S.set,t:null,line:null};subs(null);
+  if(own){
+    v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
+    v.onplay=()=>awake(true);v.onpause=()=>{awake(false);persist()};
+    v.onerror=()=>noFilm('This video file can\'t be played here. Try an MP4 file.');
+    v.src=audio.el.src;v.play().catch(()=>{});v.focus();
+  }else{
+    const y=f.frame=h('iframe');y.title='YouTube video';y.allow='autoplay; encrypted-media';y.referrerPolicy='strict-origin-when-cross-origin';
+    y.src='https://www.youtube.com/embed/'+id+'?'+new URLSearchParams({enablejsapi:1,origin:location.origin,autoplay:1,playsinline:1,fs:0,rel:0,start:Math.floor(from)});
+    $('stage').append(y);f.since=Date.now();
+  }
+  f.timer=setInterval(()=>{
+    if(own){if(v.readyState)f.t=v.currentTime;f.ended=v.ended}
+    else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000)noFilm('YouTube couldn\'t be reached. Check the internet connection, or choose the video file.');if(film!==f)return}
+    if(f.t==null)return;S.watch[f.set]=f.ended?0:f.t;
+    subs(sets[f.set]?.lines.findLast(l=>l.s<=f.t&&f.t<l.e+.3)||null);
+  },100);
+}
+function subs(l){if(film.line===l&&l)return;film.line=l;$('subJa').textContent=l?.ja||'';$('subEn').textContent=l?.en||''}
+function noFilm(m){
+  closeWatch();if(document.fullscreenElement)document.exitFullscreen();
+  $('stage').hidden=$('subs').hidden=true;$('noFilm').hidden=false;$('filmMsg').textContent=m;$('filmUrl').value=S.yt[S.set]||'';
+}
+function closeWatch(){
+  if(!film)return;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
+  v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();awake(false);persist();
+}
+function pauseWatch(){if(!film)return;if(film.frame)tell({event:'command',func:'pauseVideo',args:[]});else $('film').pause()}
+/* YouTube's player reports its time and problems in messages, so its script isn't needed. */
+const tell=m=>film.frame.contentWindow?.postMessage(JSON.stringify({id:1,channel:'widget',...m}),'https://www.youtube.com');
+addEventListener('message',e=>{
+  const f=film;if(!f?.frame||e.source!==f.frame.contentWindow||e.origin!=='https://www.youtube.com')return;
+  let m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(!f.heard){f.heard=true;tell({event:'command',func:'addEventListener',args:['onError']})}
+  const code=m.event==='onError'?m.info?.errorCode??m.info:m.info?.videoData?.errorCode;
+  if(code){noFilm(+code===101||+code===150?'The owner of this video only allows it on YouTube. Choose the video file instead.':'YouTube can\'t play this video here. Check the link, or choose the video file.');return}
+  const s=m.info?.playerState;if(s!=null&&s!==f.state){f.state=s;f.ended=s===0;awake(s===1);if(s===1)f.began=true;if(s===2)persist()}
+  if(f.began&&m.info?.currentTime!=null)f.t=m.info.currentTime;
+});
+$('watchBtn').onclick=()=>openPanel('watch');
+$('filmUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();if(ytId(e.target.value))openWatch();else $('filmMsg').textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'Add the video to watch it with subtitles.'};
+$('filmFile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';
+  if(!/^video/.test(f.type)){$('filmMsg').textContent='That file isn\'t a video this browser knows. Try an MP4 file.';return}
+  setEp(f);keepEp(S.set,f);
+};
+/* The whole screen shows the subtitles too, unlike the video's own full-screen button. */
+$('fullBtn').hidden=!!droid||!document.fullscreenEnabled;
+$('fullBtn').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('p-watch').requestFullscreen().catch(()=>status('The browser didn\'t allow full screen.'));
+document.addEventListener('fullscreenchange',()=>{$('fullBtn').textContent=document.fullscreenElement?'Exit full screen':'Full screen'});
+addEventListener('pagehide',()=>{if(film)persist()});
+
 /* ---- import ---- */
 function tsec(x){const p=x.split('.').map(Number);if(p.length!==4||p.some(isNaN))return null;return p[0]*3600+p[1]*60+p[2]+p[3]/1000}
 function clean(t){return new DOMParser().parseFromString('<p>'+t.replace(/<br\s*\/?>/gi,' ')+'</p>','text/html').body.textContent.trim()}
@@ -447,7 +509,7 @@ $('delSetBtn').onclick=async()=>{
   clearAudio();
   if(srv)try{await api('DELETE','/'+id);saved.delete(id);delete media[id]}
   catch(e){status('The video wasn\'t removed. '+why(e));loadStored();return}
-  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];S.set=BUILT.id;persist();
+  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];delete S.watch[id];S.set=BUILT.id;persist();
   if(db&&uid)db.doc('data/users/'+uid+'/set_'+id).delete().catch(()=>{});
   buildFeed();drawSet();loadStored();
 };
@@ -479,7 +541,7 @@ const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.o
 
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(droid){stop();stopRec()}}
+  if(document.hidden){if(droid){stop();stopRec();pauseWatch()}}
   else if(builtDay!==today()&&!panel&&!rec)buildFeed();
 });
 

@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** What app.js can call. Only the app's own page is ever loaded here. */
+    /** What app.js can call. YouTube's player in Watch can reach it too, so keep it harmless. */
     private final class Bridge {
         @JavascriptInterface
         public void awake(boolean on) {
@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             if (r.getUrl().toString().startsWith(HOME)) return false;
+            if (!r.isForMainFrame() && "https".equals(r.getUrl().getScheme())) return false; // YouTube's player in Watch
             if ("https".equals(r.getUrl().getScheme())) try {
                 startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
             } catch (ActivityNotFoundException e) { /* no browser */ }

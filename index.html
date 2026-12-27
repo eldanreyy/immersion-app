@@ -30,8 +30,21 @@
   <div id="tabs" role="group" aria-label="Feed">
     <button data-tab="you">For you<span id="due" hidden></span></button>
     <button data-tab="ep">In order</button>
+    <button id="watchBtn">Watch</button>
   </div>
   <div class="time" aria-hidden="true"><i id="bar"></i></div>
+
+  <section class="panel" id="p-watch" hidden aria-label="Watch">
+    <div id="stage"><video id="film" controls controlslist="nofullscreen" playsinline></video></div>
+    <div id="subs"><p id="subJa" lang="ja"></p><p id="subEn"></p><button id="fullBtn">Full screen</button></div>
+    <div id="noFilm">
+      <h1>Watch</h1>
+      <p id="filmMsg" role="status"></p>
+      <label class="field">YouTube link<input id="filmUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=…"></label>
+      <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
+      <p class="soft">A video file also becomes the audio you practice with. A YouTube link changes nothing else.</p>
+    </div>
+  </section>
 
   <section class="panel" id="p-lines" hidden aria-label="Lines">
     <h1>Lines</h1>
