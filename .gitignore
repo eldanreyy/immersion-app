@@ -8,3 +8,6 @@ android/shadowing.apk
 sets/
 
 __pycache__/
+
+# Files for the phone, when there is no OneDrive
+For phone/

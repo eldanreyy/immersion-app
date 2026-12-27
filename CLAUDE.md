@@ -4,9 +4,9 @@ A personal app for practicing spoken Japanese by shadowing. It is a full-screen 
 
 ## Structure
 
-- `index.html`: the page, plus the built-in Hikaru set as JSON in `<script id="builtin">`. That one line is about 68 KB, so avoid printing the whole file.
+- `index.html`: the page.
 - `style.css`: styling. Always dark, in a phone-width column.
-- `builtin/hikaru1/`: the audio and picture of every built-in line, named after the line's `a`. They ship inside the Android app. The user wants a script and its audio kept together.
+- `builtin/hikaru1/`: the built-in Hikaru set. `lines.js` holds its script, one subtitle per line; the user wants it in its own file, not in the page. It is JavaScript, not JSON, because `fetch` doesn't work from `file://`. The rest is the audio and picture of every line, named after the line's `a`. They ship inside the Android app. The user wants a script and its audio kept together.
 - `old-design/`: the page before the redesign of 2026-12-27, for reference only.
 - `app.js`: all page logic, inside one `{ }` block so nothing is global. Sections are marked `/* ---- name ---- */`.
 - `server.py`: local server that serves the page, saves uploads and refreshes the page when code changes. Standard library only.
@@ -24,12 +24,12 @@ A line is `{n, ja, r, note, std, en, s, e, a, img}`: number, Japanese, rating (`
 
 ## Run
 
-Double-click `start.bat`, or run `python server.py`. It opens http://127.0.0.1:8919/. Saving `style.css` updates the page in place; saving `app.js` or `index.html` reloads it. Restart the server after changing `server.py`.
+Double-click `start.bat`, or run `python server.py`. It opens http://127.0.0.1:8919/. Saving `style.css` updates the page in place; saving `app.js`, `index.html` or `lines.js` reloads it. Restart the server after changing `server.py`.
 
 When testing, keep away from the user's uploads:
 
 ```
-python server.py --sets <temp folder> --port 8950 --no-browser
+python server.py --sets <temp folder> --phone <temp folder> --port 8950 --no-browser
 ```
 
 Android: `python android/build.py`, then open `android/shadowing.apk` on the phone. Rebuild after changing the page. `--debug` allows inspecting it from `chrome://inspect`. The tools are in `%LOCALAPPDATA%\Android` (`jdk-17` and `Sdk`).
@@ -45,7 +45,7 @@ There are no automated tests. Check changes in a browser, including a refresh to
 | Boxes, position, settings, place in Watch | `localStorage` (`shadowing.v1`) | the same |
 | Voice recordings | nowhere, lost on refresh | the same |
 
-The Android app works like the `server.py` column, with everything in its private storage. Nothing syncs between the phone and the PC.
+The Android app works like the `server.py` column, with everything in its private storage. Videos added on the PC reach the phone as a `.zip` in OneDrive that the user picks by hand; boxes and positions don't sync.
 
 Browser storage belongs to the address, so `file://`, Live Server and port 8919 each have their own.
 
@@ -67,6 +67,7 @@ Review uses Leitner boxes, not Anki's algorithm; the user asked for this. `S.box
 - **Playback:** `playing` is a counter that cancels old playback. Call `stop()` before starting something else, and `clearAudio()` when switching sets.
 - **Feed:** `feed` holds the cards, `at` is the one on screen, and `activate()` runs when it changes. Only nearby cards load pictures. The feed must never move by itself while the user listens, unless they turned on "Go to the next line".
 - **Watch:** a panel with its own `<video id="film">`, or YouTube's player in an iframe that reports its time through `postMessage`. `film` is what is open, and `closeWatch()` ends it. It shows every line whatever the filter, with the English always visible, because the user asked for that. YouTube doesn't play from `file://`.
+- **To the phone:** `server.py` packs each added video into one uncompressed `.zip` in the OneDrive folder `Shadowing` (`PUT /api/phone/<id>`), and `unpack()` in `app.js` adds it on the phone through "+". The phone never makes these files, so `LocalServer.java` has no such address. The user chose this over cloud storage that needs a card (Cloudflare R2), and uses YouTube links instead of video files.
 - **Importing:** the script and its audio are chosen together; `matchAudio()` pairs them. `parseTsv()` accepts Anki TSV exports with a line key or `[sound:…]` times, or rows copied from a shadowing sheet. `.srt` and plain text are not supported.
 - **Uploads:** `server.py` checks set ids and file names, writes to a `.part` file first, and supports range requests, which seeking needs. Allowed file types are in `MEDIA_TYPES`.
 - **Security:** keep the `127.0.0.1` binding and the `Host` and `Origin` checks.

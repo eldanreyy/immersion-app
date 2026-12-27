@@ -1,6 +1,6 @@
 {
 const $=i=>document.getElementById(i);
-const BUILT=JSON.parse($('builtin').textContent);
+const BUILT=window.BUILTIN;
 const LS='shadowing.v1';
 let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{}};
 let sets={[BUILT.id]:BUILT};
@@ -291,8 +291,8 @@ function keepClips(id,files){
   const want=new Set(sets[id].lines.flatMap(l=>[l.a,l.img]).filter(Boolean)),keep=files.filter(f=>want.has(f.name));
   return srv?upload(id,keep,f=>'/clips/'+encodeURIComponent(f.name)):idbPut('clips:'+id,{fs:keep});
 }
-$('epFile').onchange=e=>{const f=e.target.files[0];if(!f)return;e.target.value='';stop();setEp(f);keepEp(S.set,f)};
-$('clipFiles').onchange=e=>{const fs=[...e.target.files];if(!fs.length)return;e.target.value='';stop();if(setClips(fs))keepClips(S.set,fs)};
+$('epFile').onchange=e=>{const f=e.target.files[0];if(!f)return;e.target.value='';stop();setEp(f);thenPack(S.set,keepEp(S.set,f))};
+$('clipFiles').onchange=e=>{const fs=[...e.target.files];if(!fs.length)return;e.target.value='';stop();if(setClips(fs))thenPack(S.set,keepClips(S.set,fs))};
 
 function wait(ms){return new Promise(r=>setTimeout(r,ms))}
 const paused=on=>{$('app').classList.toggle('paused',on);awake(!on)};
@@ -377,7 +377,7 @@ function drawYt(){
   if(v&&!id){box.textContent='That doesn\'t look like a YouTube video link.';return}
   if(!id||!l)return;const a=h('a','','Open line '+l.n+' on YouTube at '+fmt(l.s));a.href='https://www.youtube.com/watch?v='+id+'&t='+Math.floor(l.s)+'s';a.target='_blank';a.rel='noopener';box.append(a);
 }
-$('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();drawYt()};
+$('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();packLink(S.set);drawYt()};
 
 /* ---- watch ---- */
 /* Plays the whole video with subtitles: the episode file if it has a picture, or else the YouTube link.
@@ -428,11 +428,11 @@ addEventListener('message',e=>{
   if(f.began&&m.info?.currentTime!=null)f.t=m.info.currentTime;
 });
 $('watchBtn').onclick=()=>openPanel('watch');
-$('filmUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();if(ytId(e.target.value))openWatch();else $('filmMsg').textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'Add the video to watch it with subtitles.'};
+$('filmUrl').oninput=e=>{S.yt[S.set]=e.target.value;persist();packLink(S.set);if(ytId(e.target.value))openWatch();else $('filmMsg').textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'Add the video to watch it with subtitles.'};
 $('filmFile').onchange=e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   if(!/^video/.test(f.type)){$('filmMsg').textContent='That file isn\'t a video this browser knows. Try an MP4 file.';return}
-  setEp(f);keepEp(S.set,f);
+  setEp(f);thenPack(S.set,keepEp(S.set,f));
 };
 /* The whole screen shows the subtitles too, unlike the video's own full-screen button. */
 $('fullBtn').hidden=!!droid||!document.fullscreenEnabled;
@@ -482,7 +482,7 @@ function drawStaged(){
     many(L.length,'line')+' found. '+(m.hit?m.hit+' have audio'+(m.pics?' and '+m.pics+' have a picture':'')+'.':m.ep?'Audio: '+m.ep.name+'.':m.extra?'None of the clips match the script.':'No audio chosen yet.');
 }
 $('addFiles').onchange=async e=>{
-  const fs=[...e.target.files];if(!fs.length)return;e.target.value='';const t=fs.find(isText);
+  const fs=[...e.target.files];if(!fs.length)return;e.target.value='';const zips=fs.filter(f=>/\.zip$/i.test(f.name));if(zips.length){addZips(zips);return}const t=fs.find(isText);
   if(t){$('newTsv').value=await readText(t);if(!$('newName').value.trim())$('newName').value=t.name.replace(/\.\w+$/,'')}
   const rest=fs.filter(f=>!isText(f));if(rest.length)staged=rest;$('importMsg').textContent='';drawStaged();
 };
@@ -493,11 +493,11 @@ $('importBtn').onclick=async()=>{
   if(m.none){msg.textContent=m.extra?'None of the clips match this script. Choose the ones exported with it.':'Choose the audio too, so it stays together with the script.';return}
   const name=$('newName').value.trim()||('Video '+(customIds.length+2));
   $('importBtn').disabled=true;msg.textContent='';
-  const id='s'+Date.now().toString(36);sets[id]={id,name,lines:L};customIds.push(id);
+  const id='s'+stamp();sets[id]={id,name,lines:L};customIds.push(id);
   clearAudio();S.set=id;S.tab='you';persist();saveSetDb(sets[id]);buildFeed();
   if(m.ep)setEp(m.ep);else setClips(m.clips);
   staged=[];$('newTsv').value='';$('newName').value='';$('staged').textContent='';openPanel('');
-  try{if(srv)await saveSet(id);await(m.ep?keepEp(id,m.ep):keepClips(id,m.clips))}
+  try{if(srv)await saveSet(id);if(await(m.ep?keepEp(id,m.ep):keepClips(id,m.clips)))await pack(id)}
   catch(e){status('"'+name+'" is only in this browser for now. '+why(e))}
   $('importBtn').disabled=false;
 };
@@ -536,6 +536,54 @@ async function loadStored(){
   }
   if(want===BUILT.id&&hasBuilt)useClips(new Map(BUILT.lines.map(l=>[l.a,new URL(builtUrl(l.a),location.href).href])),true);
 }
+/* ---- to the phone ---- */
+/* The PC packs a video into one .zip in OneDrive: info.json {id, name, yt, set, audio} and its files. The phone adds it under "+".
+   It keeps its id, so adding it again updates it and its boxes stay. */
+/* Never the same twice, even when two devices add something at once. */
+const stamp=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+let packT={},phoneAt='';
+async function pack(id){
+  if(!phoneAt||!sets[id])return;clearTimeout(packT[id]);
+  try{
+    const r=await fetch('api/phone/'+id,{method:'PUT',body:JSON.stringify({id,name:sets[id].name,yt:S.yt[id]||'',set:id===BUILT.id?null:sets[id]})}),x=await r.json();
+    if(!r.ok)throw new Error(x.error);status('Ready for your phone: '+x.file+' ('+Math.max(1,Math.round(x.size/1e6))+' MB).');
+  }catch(e){status('The file for your phone wasn\'t saved. '+why(e))}
+}
+const thenPack=(id,done)=>done.then(ok=>{if(ok)return pack(id)});
+/* A changed YouTube link goes into the file too, once the typing stops. */
+function packLink(id){clearTimeout(packT[id]);const v=S.yt[id];if(phoneAt&&(!v||ytId(v)))packT[id]=setTimeout(()=>pack(id),1500)}
+$('phoneBtn').onclick=()=>{status('Saving…');pack(S.set)};
+/* Reads a .zip whose files aren't compressed, which is how server.py makes them. */
+async function unzip(f){
+  const bad=()=>new Error('That .zip isn\'t from this app, or it didn\'t download completely.');
+  const read=async(a,n)=>new DataView(await f.slice(a,a+n).arrayBuffer()),tail=Math.min(f.size,65557),t=await read(f.size-tail,tail);
+  let i=tail-22;while(i>=0&&t.getUint32(i,true)!==0x06054b50)i--;if(i<0)throw bad();
+  const count=t.getUint16(i+10,true),len=t.getUint32(i+12,true),from=t.getUint32(i+16,true);if(from===0xffffffff||from+len>f.size)throw bad();
+  const d=await read(from,len),all=new Map();
+  for(let p=0,k=0;k<count;k++){
+    if(p+46>len||d.getUint32(p,true)!==0x02014b50||d.getUint16(p+10,true))throw bad();
+    const size=d.getUint32(p+24,true),n=d.getUint16(p+28,true),at=d.getUint32(p+42,true),name=new TextDecoder().decode(new Uint8Array(d.buffer,p+46,n));
+    const o=await read(at,30),start=at+30+o.getUint16(26,true)+o.getUint16(28,true);if(start+size>f.size)throw bad();
+    all.set(name,f.slice(start,start+size));p+=46+n+d.getUint16(p+30,true)+d.getUint16(p+32,true);
+  }
+  if(!all.has('info.json'))throw bad();return all;
+}
+async function unpack(f){
+  const z=await unzip(f),x=JSON.parse(await z.get('info.json').text()),id=x.id,own=id===BUILT.id;
+  if(!/^[\w-]{1,64}$/.test(id)||(!own&&!(x.set?.id===id&&x.set.lines?.length)))throw new Error('That .zip isn\'t from this app.');
+  const files=[...z].filter(([n])=>n!=='info.json').map(([n,b])=>new File([b],n,{type:x.audio?.kind==='ep'?(x.audio.video?'video/':'audio/')+'mp4':''}));
+  if(!own){if(srv)await api('PUT','/'+id,JSON.stringify(x.set));if(!sets[id])customIds.push(id);sets[id]=x.set;if(srv)saved.add(id)}
+  if(x.yt)S.yt[id]=x.yt;clearAudio();S.set=id;S.tab='you';persist();buildFeed();
+  if(!files.length){loadStored();status(own&&x.yt?'The YouTube link was added.':'Added.');return}
+  const ep=x.audio.kind==='ep';if(ep)setEp(files[0]);else setClips(files);
+  await(ep?keepEp(id,files[0]):keepClips(id,files));
+}
+async function addZips(list){
+  $('importMsg').textContent='Adding…';$('importBtn').disabled=true;
+  try{for(const f of list)await unpack(f);$('importMsg').textContent='';openPanel('')}catch(e){$('importMsg').textContent=why(e)}
+  $('importBtn').disabled=false;
+}
+
 /* The built-in audio is missing where only the page itself was copied, such as in a Claude artifact. */
 const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src=builtUrl(BUILT.lines[0].a.replace(/\.\w+$/,'.jpg'))});
 
@@ -560,7 +608,8 @@ async function connectServer(){
   if(!/^http:$/.test(location.protocol)||!/^(127\.0\.0\.1|localhost)$/.test(location.hostname))return;
   let x;try{const r=await fetch('api/sets',{signal:AbortSignal.timeout(5000)});if(!r.ok)return;x=await r.json()}catch(e){return}
   if(x?.app!=='shadowing')return;
-  srv=true;Object.assign(media,x.audio);
+  srv=true;Object.assign(media,x.audio);phoneAt=x.phone||'';
+  $('phoneBox').hidden=!phoneAt;$('phoneNote').textContent='The app saves each video you add as one file in '+phoneAt+'. On the phone, tap + and pick that file. For the picture in Watch, use a YouTube link: it keeps the file small.';
   for(const s of x.sets){if(s.id===BUILT.id)continue;if(!sets[s.id])customIds.push(s.id);sets[s.id]=s;saved.add(s.id)}
   $('keepNote').textContent=droid?'The app keeps its own copy on this phone, so you only need to pick it once.':'The app saves a copy in its "sets" folder, so you only need to pick it once.';
   for(const id of customIds)if(!saved.has(id))try{await saveSet(id)}catch(e){}

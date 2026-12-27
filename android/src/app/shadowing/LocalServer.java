@@ -42,6 +42,7 @@ final class LocalServer {
         PAGES.put("index.html", "text/html; charset=utf-8");
         PAGES.put("style.css", "text/css; charset=utf-8");
         PAGES.put("app.js", "text/javascript; charset=utf-8");
+        PAGES.put("builtin/hikaru1/lines.js", "text/javascript; charset=utf-8");
         String[] types = {
             "mp3", "audio/mpeg", "m4a", "audio/mp4", "aac", "audio/aac", "wav", "audio/wav",
             "ogg", "audio/ogg", "oga", "audio/ogg", "opus", "audio/ogg", "flac", "audio/flac",

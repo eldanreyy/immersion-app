@@ -7,6 +7,8 @@ sets/<id>/audio.json   which audio the set uses
 sets/<id>/episode/     the episode file
 sets/<id>/clips/       the Anki clips
 sets/.trash/           sets removed in the app
+
+Each video is also saved as one .zip for the phone, in the OneDrive folder "Shadowing".
 """
 import argparse
 import json
@@ -18,6 +20,7 @@ import threading
 import time
 import urllib.request
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -28,6 +31,7 @@ PAGES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/builtin/hikaru1/lines.js": ("builtin/hikaru1/lines.js", "text/javascript; charset=utf-8"),
 }
 MEDIA_TYPES = {
     ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
@@ -107,9 +111,60 @@ def check_set(data, set_id):
     return data
 
 
+def phone_folder():
+    """At the top of OneDrive, where it is easy to find on the phone."""
+    drive = os.environ.get("OneDrive")
+    return Path(drive) / "Shadowing" if drive and Path(drive).is_dir() else HERE / "For phone"
+
+
 class Library:
-    def __init__(self, root):
+    def __init__(self, root, phone):
         self.root = Path(root)
+        self.phone = Path(phone)
+
+    def phone_file(self, set_id):
+        """The .zip that was made for a set earlier, whatever its name."""
+        for path in self.phone.glob("*.zip"):
+            try:
+                with zipfile.ZipFile(path) as z:
+                    if json.loads(z.read("info.json")).get("id") == set_id:
+                        return path
+            except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile):
+                pass
+        return None
+
+    def pack(self, set_id, info):
+        """Put a set and its files in one .zip. Uncompressed, because app.js reads it without a library."""
+        audio, files = self.audio(set_id), []
+        if audio and audio["kind"] == "ep":
+            files = [self.root / set_id / "episode" / audio["name"]]
+        elif audio:
+            wanted = info["set"] and {l.get(k) for l in info["set"]["lines"] for k in ("a", "img")}
+            files = [self.root / set_id / "clips" / n for n in audio["clips"] if not wanted or n in wanted]
+        info["audio"] = {"kind": audio["kind"], "video": audio.get("video", False)} if files else None
+        self.phone.mkdir(parents=True, exist_ok=True)
+        size = sum(f.stat().st_size for f in files)
+        if size > 3.9 * 1024 ** 3:
+            raise Problem(413, "The video file is too big for this. Use a YouTube link instead.")
+        if shutil.disk_usage(self.phone).free < size + 50 * 1024 * 1024:
+            raise Problem(507, "There isn't enough free space on this computer.")
+        temp = self.phone / f"{time.time_ns()}.tmp"  # OneDrive doesn't upload .tmp files
+        try:
+            with zipfile.ZipFile(temp, "w", zipfile.ZIP_STORED) as z:
+                z.writestr("info.json", json.dumps(info, ensure_ascii=False))
+                for f in files:
+                    z.write(f, f.name)
+            with LOCK:
+                target = self.phone_file(set_id)
+                if not target:
+                    name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', " ", info["name"]).strip(" .")[:80] or "Video"
+                    target, n = self.phone / f"{name}.zip", 2
+                    while target.exists():
+                        target, n = self.phone / f"{name} ({n}).zip", n + 1
+                patiently(lambda: os.replace(temp, target))
+        finally:
+            temp.unlink(missing_ok=True)
+        return {"file": target.name, "size": target.stat().st_size}
 
     def audio(self, set_id):
         folder = self.root / set_id
@@ -145,7 +200,8 @@ class Library:
                         sets.append(check_set(json.loads(text), folder.name))
                     except (OSError, ValueError, Problem):
                         unreadable.append(folder.name)
-        return {"app": "shadowing", "sets": sets, "audio": audio, "unreadable": unreadable}
+        return {"app": "shadowing", "sets": sets, "audio": audio, "unreadable": unreadable,
+                "phone": f"{self.phone.parent.name} > {self.phone.name}"}
 
     def remove(self, set_id):
         folder = self.root / set_id
@@ -153,6 +209,9 @@ class Library:
             trash = self.root / ".trash"
             trash.mkdir(exist_ok=True)
             patiently(lambda: os.rename(folder, trash / f"{set_id} {time.time_ns()}"))
+        packed = self.phone_file(set_id)
+        if packed:
+            patiently(packed.unlink)
 
 
 class Server(ThreadingHTTPServer):
@@ -237,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.library.everything())
         if path == "/api/changed":
             stamp = lambda n: (HERE / n).stat().st_mtime_ns
-            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}", "css": str(stamp("style.css"))})
+            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}-{stamp('builtin/hikaru1/lines.js')}", "css": str(stamp("style.css"))})
         parts, _ = self.parts()
         if len(parts) == 4 and parts[0] == "media" and parts[2] in ("episode", "clips"):
             return self.send_media(self.library.root / check_id(parts[1]) / parts[2] / safe_name(parts[3]))
@@ -309,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def put(self):
         parts, query = self.parts()
+        if len(parts) == 3 and parts[:2] == ["api", "phone"]:
+            return self.reply(200, self.save_for_phone(check_id(parts[2])))
         if len(parts) < 3 or parts[:2] != ["api", "sets"]:
             raise Problem(404, "Not found.")
         set_id = check_id(parts[2])
@@ -338,6 +399,20 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise Problem(404, "Not found.")
         self.reply(200, {"audio": self.library.audio(set_id)})
+
+    def save_for_phone(self, set_id):
+        size = self.length()
+        if size > MAX_JSON:
+            raise Problem(413, "That set is too big.")
+        try:
+            info = json.loads(self.take(size))
+        except ValueError:
+            info = None
+        if not isinstance(info, dict) or info.get("id") != set_id or not isinstance(info.get("name"), str):
+            raise Problem(400, "That set isn't in the right format.")
+        info = {"id": set_id, "name": info["name"], "yt": str(info.get("yt") or ""),
+                "set": check_set(info["set"], set_id) if info.get("set") else None}
+        return self.library.pack(set_id, info)
 
     def save_episode(self, folder, name, video):
         temp = self.receive(folder / "episode")
@@ -380,10 +455,11 @@ def main():
     options = argparse.ArgumentParser(description="Shadowing practice")
     options.add_argument("--port", type=int, default=8919)
     options.add_argument("--sets", default=HERE / "sets", help="where uploads are saved")
+    options.add_argument("--phone", default=phone_folder(), help="where the files for the phone are saved")
     options.add_argument("--no-browser", action="store_true")
     args = options.parse_args()
     address = f"http://127.0.0.1:{args.port}/"
-    Handler.library = Library(args.sets)
+    Handler.library = Library(args.sets, args.phone)
     try:
         server = Server(("127.0.0.1", args.port), Handler)
     except OSError:
