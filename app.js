@@ -133,6 +133,87 @@ function drawBoxes(){
   });
 }
 
+/* ---- word colors ---- */
+/* Colors the Japanese by the user's VOCABS deck: green is mature, blue is in the deck, red isn't in it. Particles and endings stay plain.
+   known maps every form a deck word can take to {m: mature, end: 0 takes no ending, 1 may take one, 2 needs one}. */
+let known=null;
+/* Where words start. On the phone Android finds them, as WebView may lack the Japanese dictionary. */
+const cutter=!droid?.wordStarts&&window.Intl?.Segmenter?new Intl.Segmenter('ja',{granularity:'word'}):null;
+const starts=t=>droid?.wordStarts?JSON.parse(droid.wordStarts(t)):cutter?[...cutter.segment(t)].map(s=>s.index):[0];
+const KANJI=/[\u3400-\u9fff々〆]/,KANA=/^[ぁ-ゖー]+$/,JA=/[ぁ-ゖァ-ヺ\u3400-\u9fff々]/;
+const ENDING=/(?:なかっ|なけれ|なきゃ|ない|なく|へん|させ|られ|れ|せ|ましょう?|ます|ませ|まし|たかっ|たい|たく|たら|たり|てい(?=[るたまなて])|てる|て|た|ちゃっ|ちゃう?|とる|とっ|ながら|なさい|そう|すぎ|やす[いく]|にく[いく]|ず|ば|る)+/y;
+const PLAIN=/^(?:って|った|っと|から|まで|より|みたい|たら|たり|です|でし|ます|まし|ませ|ない|なかっ?|なく|へん|たん|たか|んで|なん|やん|よね|けど|けども|けれど|けれども|のに|ので|ねん|もん|たい|よう|そう|じゃ|ちゃう?|ちゃん|くん|さん|て[るたくい]|でも|とか|とも|という|ていう|だし|やし|やけど|かな|かも|だっ|だろう?|でしょう?|なら|には|では|とは|ても|だけ|しか|ぐらい|くらい|ほど|など|ばかり|ばっか|さえ|らしい|による|として|する|した|して|しよう|しとる|いる|いた|いて|ある|あっ|あり|おる|とる|たる|れる|られ|れん|くれる?|させる?|しまう?|すか|すね)+[かねよなわでと]?$/;
+/* What can't follow a noun. In 終わる, the 終 isn't the noun 終. */
+const TAILED=/^(?:[えきぎぐげずづてびぶべぼむめりるれろ]|わ(?!け)|け(?!ど|れど)|く(?!らい|ん|だ|れ)|み(?!たい|んな)|い(?!る|な|い))/;
+const ROWS={う:'わいえお',く:'かきけこ',ぐ:'がぎげご',す:'さしせそ',つ:'たちてと',ぬ:'なにねの',ぶ:'ばびべぼ',む:'まみめも',る:'らりれろ'};
+const SOUND={う:'っ',つ:'っ',る:'っ',く:'い',ぐ:'い',す:'し',ぬ:'ん',ぶ:'ん',む:'ん'};
+function forms(w){
+  const out=[[w,0]],b=w.slice(0,-1),z=w.at(-1),add=(end,...L)=>{for(const x of L)out.push([b+x,end])};
+  const past=(s,d)=>add(1,...(d?['で','だ','だら','だり','じゃ','どる','どん']:['て','た','たら','たり','ちゃ','とる','とっ','とく','とん']).map(x=>s+x));
+  if(w==='する')return[...out,['し',2],['さ',2],['して',1],['した',1],['すれ',2],['しろ',0],['しよう',0]];
+  if(w==='いい'||w==='良い')out.push(...['よく','よかっ','よけれ','よさ'].map(x=>[x,1]));
+  if(!b)return out;
+  if(w.length>2&&w.endsWith('する'))return[...out,...forms(w.slice(0,-2))];
+  if(w==='来る'||w==='くる'){const s=w==='くる'?['き','こ']:['',''];add(2,...s);past(s[0]);add(0,'れば','い');return out}
+  if(z==='い')add(1,'く','くて','かっ','けれ','さ','そう','すぎ');
+  const r=ROWS[z];if(!r)return out;
+  add(2,r[0]);add(1,r[1],r[2]);add(0,r[3]+'う');past(/[行い]く$/.test(w)?'っ':SOUND[z],'ぐぬぶむ'.includes(z));
+  /* 食べる and 帰る look alike, so a verb in る gets both kinds of forms. */
+  if(z==='る'){add(2,'');add(0,'ろ','よう');past('')}
+  return out;
+}
+/* Cards may hold 食[た]べる, 分かる【わかる】, 見る・観る, 〜的 or 静か（な）. */
+const spell=t=>t.replace(/ ?([^ \[\]]+)\[[^\]]*\]/g,'$1').replace(/【[^】]*】|[（(][^）)]*[）)]/g,'').split(/[\n・、,;/／]/).map(x=>x.replace(/[\s〜～~]/g,'')).filter(x=>JA.test(x));
+/* AnkiDroid takes about ten seconds, so the list is kept for the next start. */
+let learned='';
+function recall(){try{const x=localStorage.getItem('shadowing.vocab');if(x){learn(JSON.parse(x).map(([word,reading,m])=>({word,reading,mature:!!m})))}}catch(e){}}
+function learn(all){
+  const x=JSON.stringify(all.map(w=>[w.word,w.reading,w.mature?1:0]));if(x===learned)return;learned=x;try{localStorage.setItem('shadowing.vocab',x)}catch(e){}
+  known=new Map();
+  const put=(w,m)=>{for(const [f,end] of forms(w)){if(!f)continue;const o=known.get(f);known.set(f,o?{m:o.m||m,end:o.end===end?end:1}:{m,end})}};
+  for(const w of all)for(const x of spell(w.word))put(x,w.mature);
+  /* お祭り is also 祭り, but お前 isn't 前. */
+  for(const w of all)for(const x of spell(w.word))if(/^[おご御][\u3400-\u9fff]/.test(x)&&x!=='お前'&&!known.has(x.slice(1)))put(x.slice(1),w.mature);
+  /* Subtitles often write わかる for 分かる. Shorter readings fit too many words. */
+  for(const w of all)if(KANJI.test(w.word))for(const x of spell(w.reading||''))if(x.length>2&&!PLAIN.test(x)&&!known.has(x))put(x,w.mature);
+  painted.clear();for(const c of feed)paint(c.el.querySelector('.ja'),c.l.ja);
+  if(panel==='lines')drawList();if(film)paint($('subJa'),$('subJa').textContent);
+}
+/* The longest deck word that starts at i, as [end, mature], or null. */
+function wordAt(t,i,edge){
+  if(t[i-1]==='ま'&&/[しす]/.test(t[i]))return null; /* the ending ました, not する */
+  for(let n=Math.min(12,t.length-i);n;n--){
+    const f=t.slice(i,i+n),k=known.get(f);if(!k)continue;
+    let e=i+n;if(k.end){ENDING.lastIndex=e;const m=ENDING.exec(t);if(m)e+=m[0].length;else if(k.end===2){if(t[e]!=='ん'||f==='さ')continue;e++}}
+    /* The splitter keeps 本当に in one piece. */
+    const stuck=KANJI.test(t[e-1])&&/[にのはがをもとでな]/.test(t[e])&&edge.has(e+1);
+    if(!stuck&&!edge.has(e)&&!edge.has(i+n)&&!(KANA.test(t[i+n-1])&&(KANJI.test(f)||n>3)))continue;
+    if(KANJI.test(t[e-1])&&TAILED.test(t.slice(e)))continue;
+    return[e,k.m];
+  }
+  return null;
+}
+/* [text, class] pairs. Kept, because the same lines are drawn again and again. */
+const painted=new Map();
+function colors(t){
+  if(painted.has(t))return painted.get(t);
+  const edge=new Set([...starts(t),t.length]),out=[];
+  for(let i=1;i<t.length;i++)if(KANJI.test(t[i])&&!KANJI.test(t[i-1]))edge.add(i);
+  for(let i=0;i<t.length;){
+    let w=wordAt(t,i,edge);if(!w&&/[おご御]/.test(t[i])&&i+1<t.length)w=wordAt(t,i+1,edge);
+    if(w){out.push([t.slice(i,w[0]),w[1]?'w-mature':'w-deck']);i=w[0];continue}
+    let e=i+1;if(/[おご御]/.test(t[i])&&KANJI.test(t[e]))e++;while(!edge.has(e))e++;
+    const x=t.slice(i,e),last=out.at(-1),kana=KANA.test(x),no=JA.test(x)&&!(kana&&(x.length===1||PLAIN.test(x)));
+    /* The splitter cuts 終わっ in two, but 俺 and あいつ are two words. */
+    if(no&&kana&&x.length<3&&last?.[1]==='w-new'&&KANJI.test(last[0].at(-1)))last[0]+=x;else out.push([x,no?'w-new':'']);
+    i=e;
+  }
+  painted.set(t,out);return out;
+}
+function paint(el,t){
+  if(known&&t)el.replaceChildren(...colors(t).map(([x,c])=>c?h('span',c,x):x));else el.textContent=t;
+}
+
 /* ---- feed ---- */
 let feed=[],at=0,builtDay=today();
 const img=l=>audio.kind==='clips'&&l.img?audio.clips.get(l.img):l.img?null:S.set===BUILT.id&&hasBuilt?builtUrl(l.a.replace(/\.\w+$/,'.jpg')):null;
@@ -160,7 +241,7 @@ function makeCard(c){
   const back=h('img','back'),still=h('img','still');back.alt=still.alt='';back.hidden=still.hidden=true;
   const tap=h('button','tap');tap.setAttribute('aria-label','Play or pause');tap.append(icon('play'));tap.onclick=toggle;
   const cap=h('div','cap'),txt=h('div','txt'),who=h('div','who',cur().name+' ');who.append(h('span','','· Line '+l.n+' · '+fmt(l.s)));
-  const ja=h('p','ja',l.ja);ja.lang='ja';const mean=h('button','mean');mean.onclick=()=>meaning(c);
+  const ja=h('p','ja');ja.lang='ja';paint(ja,l.ja);const mean=h('button','mean');mean.onclick=()=>meaning(c);
   txt.append(who,ja,mean);
   cap.append(txt,h('div','hint'));e.append(back,still,h('div','shade'),tap,cap,h('div','rail'));drawCard(c);return e;
 }
@@ -224,7 +305,7 @@ function drawList(){
   for(const l of vis()){
     const li=h('li',feed[at]?.l===l?'cur':''),b=h('button'),u=img(l),d=dueIn(l);let pic=h('span','no');
     if(u){pic=h('img');pic.loading='lazy';pic.alt='';pic.src=u}
-    const t=h('span','t',l.ja);t.lang='ja';t.append(h('small','','Line '+l.n+' · '+fmt(l.s)));
+    const t=h('span','t');t.lang='ja';paint(t,l.ja);t.append(h('small','','Line '+l.n+' · '+fmt(l.s)));
     b.append(pic,t,h('span','bx'+(d===0?' due':''),d==null?'New':d===0?'Box '+boxOf(l)[0]+' · due':'Box '+boxOf(l)[0]));
     b.onclick=()=>{S.tab='ep';S.pos[S.set]=l.n;persist();buildFeed();openPanel('')};li.append(b);ul.append(li);
   }
@@ -544,7 +625,7 @@ async function play(video){
     const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
   },100);
 }
-function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x)$(i).textContent=x}
+function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x){if(i==='subJa')paint($(i),x);else $(i).textContent=x}}
 function closeWatch(){
   asked++;if(!film)return;if(full)setFull(false);$('ctl').hidden=$('clipBox').hidden=true;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
   v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();awake(false);persist();
@@ -791,12 +872,13 @@ $('ankiBtn').onclick=async()=>{
   b.disabled=false;
 };
 
-/* The words of the VOCABS deck with an interval of 21 days or more. Like in the feed, the meaning stays hidden until tapped. */
+/* The tab lists the words of the VOCABS deck with an interval of 21 days or more. Like in the feed, the meaning stays hidden until tapped.
+   words holds these, and the whole deck goes to learn(), which colors the script. */
 let words=null,wordsAt=0;
 function openVocab(){if(!words||Date.now()-wordsAt>3e5)loadVocab();else drawVocab()}
 async function loadVocab(){
   const b=$('vocBtn'),msg=$('vocMsg');if(b.disabled)return;b.disabled=true;msg.textContent='Asking AnkiDroid… If the phone asks, tap Allow.';
-  try{words=(await ask('anki/vocab')).words;wordsAt=Date.now();drawVocab()}catch(e){msg.textContent=why(e)}
+  try{const all=(await ask('anki/vocab')).words;words=all.filter(w=>w.mature);wordsAt=Date.now();learn(all);drawVocab()}catch(e){msg.textContent=why(e)}
   b.disabled=false;
 }
 function drawVocab(){
@@ -840,7 +922,7 @@ const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.o
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(droid){stop();stopRec();pauseWatch()}}
-  else if(builtDay!==today()&&!panel&&!rec)buildFeed();
+  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
 });
 
 /* ---- keys ---- */
@@ -874,7 +956,7 @@ async function connectServer(){
 moveMarks(S.done);delete S.done;
 if(!sets[S.set])S.set=BUILT.id;
 persist();document.querySelector('nav button').setAttribute('aria-pressed',true);
-buildFeed();loadStored();
+if(droid)recall();buildFeed();loadStored();if(droid&&srv)loadVocab();
   try{
     const c=window.claude;if(!c?.use)return;
     const [d,u]=await Promise.all([c.use('db'),c.use('user')]);if(!d||!u)return;

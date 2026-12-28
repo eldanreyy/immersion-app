@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.icu.text.BreakIterator;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -26,7 +27,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.UUID;
+import org.json.JSONArray;
 import org.json.JSONException;
 
 /** Shows the same page as the PC version, served by LocalServer inside the app. */
@@ -98,6 +101,16 @@ public class MainActivity extends Activity {
                 setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
             });
+        }
+
+        /** Where the words of a Japanese text start, as a JSON list. WebView's own Intl.Segmenter may lack the Japanese dictionary. */
+        @JavascriptInterface
+        public String wordStarts(String text) {
+            BreakIterator words = BreakIterator.getWordInstance(Locale.JAPANESE);
+            words.setText(text);
+            JSONArray starts = new JSONArray();
+            for (int at = words.first(); at != BreakIterator.DONE; at = words.next()) starts.put(at);
+            return starts.toString();
         }
 
         /** Cuts a clip from a downloaded video, times in seconds. Returns "" or why it can't start. */

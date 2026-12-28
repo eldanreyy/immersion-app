@@ -19,8 +19,8 @@ final class Vocab {
     private Vocab() { }
 
     /** AnkiDroid's search uses the same language as Anki's browser. In a name, these signs have a meaning of their own. */
-    static String search(String deck) {
-        return "\"deck:" + deck.replaceAll("([\\\\\"*_])", "\\\\$1") + "\" prop:ivl>=" + MATURE;
+    static String search(String deck, boolean mature) {
+        return "\"deck:" + deck.replaceAll("([\\\\\"*_])", "\\\\$1") + "\"" + (mature ? " prop:ivl>=" + MATURE : "");
     }
 
     /** Whether this is the VOCABS deck, also when it is inside another deck. */

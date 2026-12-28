@@ -58,6 +58,11 @@ svg{fill:currentColor;display:block}
 .time{position:absolute;left:0;right:0;bottom:var(--nav);height:2px;background:#fff3}
 .time i{display:block;height:100%;width:0;background:#fff}
 
+/* words by the VOCABS deck: pastel text with a shadow, in a rounded box filled with half-transparent white, as the user asked */
+.w-mature{color:#a8e6a3}.w-deck{color:#a3c9ff}.w-new{color:#ffa3a3}
+:is(.w-mature,.w-deck,.w-new){text-shadow:0 1px 2px #000,0 2px 6px #000c;background:#ffffff80;border:1.5px solid;border-radius:6px;padding:0 3px;margin:0 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.card .ja,#subs #subJa{line-height:1.7}
+
 /* bottom bar */
 nav{position:absolute;left:0;right:0;bottom:0;height:var(--nav);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#000;border-top:1px solid #1d1d24}
 nav button{display:grid;justify-items:center;align-content:center;font-size:11px;color:#9a9ca8}
@@ -133,7 +138,7 @@ a{color:#9fb0ff}
 #list li{border-bottom:1px solid var(--line)}
 #list button{display:grid;grid-template-columns:72px 1fr auto;gap:12px;align-items:center;width:100%;min-height:60px;padding:6px 0;text-align:left}
 #list img,#list .no{width:72px;height:48px;border-radius:6px;object-fit:cover;background:var(--chip);display:block}
-#list .t{overflow-wrap:anywhere;line-height:1.35}#list small{display:block;color:var(--soft);font-size:12px}
+#list .t{overflow-wrap:anywhere;line-height:1.85}#list small{line-height:1.5;display:block;color:var(--soft);font-size:12px}
 #list .bx{font-size:12px;color:var(--soft);white-space:nowrap}#list .bx.due{color:var(--acc);font-weight:700}
 #list .cur{background:#1d1e2b}
 #boxes li{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}

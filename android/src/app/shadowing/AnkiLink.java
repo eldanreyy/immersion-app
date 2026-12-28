@@ -6,8 +6,10 @@ import android.database.Cursor;
 import android.net.Uri;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
@@ -87,10 +89,14 @@ final class AnkiLink implements LocalServer.Anki {
                 while (c != null && c.moveToNext()) fields.put(c.getString(0), c.getString(1).split("\u001f", -1));
             }
             // AnkiDroid gives no cursor at all when nothing matches.
-            try (Cursor c = screen.getContentResolver().query(NOTES, new String[] {"_id", "mid", "flds"}, Vocab.search(deck), null, null)) {
+            Set<String> mature = new HashSet<>();
+            try (Cursor c = screen.getContentResolver().query(NOTES, new String[] {"_id"}, Vocab.search(deck, true), null, null)) {
+                while (c != null && c.moveToNext()) mature.add(c.getString(0));
+            }
+            try (Cursor c = screen.getContentResolver().query(NOTES, new String[] {"_id", "mid", "flds"}, Vocab.search(deck, false), null, null)) {
                 while (c != null && c.moveToNext()) {
                     String[] labels = fields.get(c.getString(1));
-                    all.put(Vocab.read(c.getString(0), labels == null ? new String[0] : labels, c.getString(2)));
+                    all.put(Vocab.read(c.getString(0), labels == null ? new String[0] : labels, c.getString(2)).put("mature", mature.contains(c.getString(0))));
                 }
             }
         } catch (RuntimeException e) {

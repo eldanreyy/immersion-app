@@ -42,7 +42,7 @@ final class LocalServer {
     /** AnkiDroid, as far as the page needs it. May take long: the first time, the user is asked for permission. */
     interface Anki {
         JSONArray decks() throws Refused, JSONException;
-        /** The mature words of the VOCABS deck. */
+        /** All words of the VOCABS deck, each marked as mature or not. */
         JSONArray vocab() throws Refused, JSONException;
     }
 
