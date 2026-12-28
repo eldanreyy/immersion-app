@@ -13,7 +13,6 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.500z"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="M5 5h2.500v14H5zM19 5.500v13a.800.800 0 0 1-1.200.700L8.500 12.700a.800.800 0 0 1 0-1.400l9.300-6.500a.800.800 0 0 1 1.200.700z"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M16.500 5H19v14h-2.500zM5 5.500v13a.800.800 0 0 0 1.200.700l9.300-6.500a.800.800 0 0 0 0-1.400L6.200 4.800A.800.800 0 0 0 5 5.500z"/></symbol>
   <symbol id="i-mean" viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm3 5v2h10V8zm0 4v2h7v-2z"/></symbol>
@@ -26,6 +25,9 @@
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M2 3h20v5H2zM3 9.500h18V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM9 12v2h6v-2z"/></symbol>
   <symbol id="i-voc" viewBox="0 0 24 24"><path d="M5 2h13a1 1 0 0 1 1 1v14H6a1 1 0 0 0 0 3h13v2H6a3 3 0 0 1-3-3V4a2 2 0 0 1 2-2zm3 4v2h7V6zm0 4v2h5v-2z"/></symbol>
   <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h9.200a3 3 0 0 1 5.600 0H20v2h-1.200a3 3 0 0 1-5.600 0H4zM4 16h1.200a3 3 0 0 1 5.600 0H20v2h-9.200a3 3 0 0 1-5.600 0H4z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><path d="M9.640 7.640A4 4 0 1 0 7.640 9.640L10 12l-2.360 2.360a4 4 0 1 0 2 2L12 14l7 7h3v-1zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM19 3l-6 6 2 2 7-7V3z"/></symbol>
 </svg>
 <div id="app">
   <video id="vid" playsinline preload="auto"></video>
@@ -39,22 +41,32 @@
   <div class="time" aria-hidden="true"><i id="bar"></i></div>
 
   <section class="panel" id="p-watch" hidden aria-label="Watch">
-    <div id="watchBar"><button id="backBtn">← Back</button></div>
-    <div id="stage"><video id="film" playsinline></video></div>
-    <div id="subs"><p id="subJa" lang="ja"></p><p id="subEn"></p><button id="fullBtn">Full screen</button></div>
-    <div id="ctl" hidden>
-      <div class="seek"><span id="cNow">0:00</span><input id="cSeek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position"><span id="cLen">0:00</span></div>
-      <div class="keysRow"><button id="cPrev" aria-label="Previous line"><svg><use href="#i-prev"/></svg></button><button id="cBack" aria-label="Back 5 seconds">−5</button><button id="cPlay" aria-label="Play"><svg><use href="#i-play"/></svg></button><button id="cFwd" aria-label="Forward 5 seconds">+5</button><button id="cNext" aria-label="Next line"><svg><use href="#i-next"/></svg></button></div>
-      <div class="opts"><select id="cSpeed" class="chip" aria-label="Speed"><option value="0.6">0.6×</option><option value="0.75">0.75×</option><option value="0.85">0.85×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select><button class="chip" id="cLoop">Repeat line</button><button class="chip" id="cJa" lang="ja" aria-label="Japanese subtitles">日本語</button><button class="chip" id="cEn" aria-label="English subtitles">English</button><button class="chip" id="cClip">Clip</button></div>
+    <div id="reel" tabindex="-1" aria-label="Videos"></div>
+    <div id="player" hidden>
+      <div id="stage"><video id="film" playsinline></video><svg id="paused" aria-hidden="true"><use href="#i-play"/></svg></div>
+      <div class="cap">
+        <div class="txt"><div class="who"><b id="filmName"></b> <span>· <i id="cNow">0:00</i> / <i id="cLen">0:00</i></span></div>
+          <div id="subs"><p id="subJa" class="ja" lang="ja"></p><p id="subEn"></p></div></div>
+        <div id="keys"><button id="cPrev" aria-label="Previous line"><svg><use href="#i-prev"/></svg></button><button id="cBack" aria-label="Back 5 seconds">−5</button><button id="cFwd" aria-label="Forward 5 seconds">+5</button><button id="cNext" aria-label="Next line"><svg><use href="#i-next"/></svg></button><button class="chip" id="cJa" lang="ja" aria-label="Japanese subtitles">日本語</button><button class="chip" id="cEn" aria-label="English subtitles">English</button></div>
+        <div id="clipBox" hidden>
+          <div class="cut" data-k="s"><span>Start</span><button class="chip" data-d="-0.1" aria-label="Start earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="Start later">+</button><button class="chip" data-now>Set to now</button></div>
+          <div class="cut" data-k="e"><span>End</span><button class="chip" data-d="-0.1" aria-label="End earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="End later">+</button><button class="chip" data-now>Set to now</button></div>
+          <div class="opts"><button class="chip" id="clipLine">Use this line</button><button class="chip" id="clipTry">Listen</button><button class="chip go" data-sound="">Save video</button><button class="chip go" data-sound="1">Save sound</button><button class="chip" id="clipShut">Close</button></div>
+          <p class="soft" id="clipMsg" role="status"></p>
+        </div>
+      </div>
+      <div class="rail" id="tools">
+        <label><select id="cSpeed"><option value="0.6">0.6×</option><option value="0.75">0.75×</option><option value="0.85">0.85×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select><span>Speed</span></label>
+        <button id="cLoop"><svg><use href="#i-loop"/></svg><span>Repeat</span></button>
+        <button id="cClip"><svg><use href="#i-cut"/></svg><span>Clip</span></button>
+        <button id="fullBtn"><svg><use href="#i-full"/></svg><span>Full</span></button>
+        <button id="listBtn"><svg><use href="#i-list"/></svg><span>List</span></button>
+      </div>
+      <input id="cSeek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position">
     </div>
-    <div id="clipBox" hidden>
-      <div class="cut" data-k="s"><span>Start</span><button class="chip" data-d="-0.1" aria-label="Start earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="Start later">+</button><button class="chip" data-now>Set to now</button></div>
-      <div class="cut" data-k="e"><span>End</span><button class="chip" data-d="-0.1" aria-label="End earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="End later">+</button><button class="chip" data-now>Set to now</button></div>
-      <div class="opts"><button class="chip" id="clipLine">Use this line</button><button class="chip" id="clipTry">Listen</button><button class="chip go" data-sound="">Save video</button><button class="chip go" data-sound="1">Save sound</button></div>
-      <p class="soft" id="clipMsg" role="status"></p>
-    </div>
-    <div id="library">
-      <h1>Watch</h1>
+    <div id="library" hidden>
+      <button class="chip" id="backBtn">← Back to watching</button>
+      <h1>Your videos</h1>
       <label class="field">Add a YouTube link<input id="filmUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></label>
       <p class="soft" id="filmMsg" role="status"></p>
       <div id="dlNow" hidden><b id="dlName"></b><p id="dlStage" role="status"></p><progress id="dlBar" max="100"></progress>

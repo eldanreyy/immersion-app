@@ -463,7 +463,7 @@ function buildFeed(){
   if(S.tab==='you')feed=[...dueLines().sort((a,b)=>boxOf(a)[0]-boxOf(b)[0]||a.n-b.n),...V.filter(l=>!boxOf(l))].map(l=>({l}));
   else feed=V.map(l=>({l}));
   const f=$('feed');f.textContent='';for(const c of feed)f.append(makeCard(c));f.append(endCard());
-  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===S.tab));
+  drawTabs();
   drawDue();at=-1;
   const want=S.tab==='ep'?feed.findIndex(c=>c.l.n>=(S.pos[S.set]??0)):0;show(Math.max(0,want));
 }
@@ -519,7 +519,8 @@ function activate(i){
 $('feed').addEventListener('scroll',()=>{const f=$('feed');const h=f.lastElementChild?.getBoundingClientRect().height;if(!h)return;const i=Math.round(f.scrollTop/h);if(Math.abs(f.scrollTop-i*h)<h*.3)activate(Math.min(i,feed.length))},{passive:true});
 new ResizeObserver(()=>{const f=$('feed');if(f.children[at])f.scrollTo({top:f.children[at].offsetTop,behavior:'instant'})}).observe($('feed'));
 function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;persist();buildFeed()});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;persist();buildFeed();if(panel)openPanel('')});
+function drawTabs(){const w=panel==='watch';document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',!w&&b.dataset.tab===S.tab));$('watchBtn').setAttribute('aria-pressed',w)}
 
 /* ---- other screens ---- */
 let panel='',leaving=0;
@@ -528,17 +529,17 @@ function openPanel(p,fromBack){
   if(p&&!panel)try{history.pushState({p},'')}catch(e){}
   /* Closes right away: YouTube's player can add history entries, and then going back wouldn't reach this page. */
   if(!p&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
-  closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
+  closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!!p&&p!=='watch';drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
-  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(p==='watch'?'':p)));
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showReel();else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
   if($('dict').open){$('dict').close();return}
   if(Date.now()-shutAt<1000){shutAt=0;if(panel&&!history.state?.p)try{history.pushState({p:panel},'')}catch(e){}return}
-  const mine=Date.now()-leaving<1000,playing=!mine&&film;leaving=0;if(playing){if(full)setFull(false);else showLib()}
-  if(mine||playing){if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true);
+  const mine=Date.now()-leaving<1000,big=!mine&&full;leaving=0;if(big)setFull(false);
+  if(mine||big){if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true);
 });
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
 function drawList(){
@@ -582,7 +583,7 @@ function useEp(url,video){
   const v=$('vid');if(v.src)URL.revokeObjectURL(v.src);
   v.src=url;$('app').classList.toggle('video',video);
   audio.kind='ep';audio.el=v;audio.clips=null;audio.built=false;showSrc();refresh();
-  if(panel==='watch'&&!film)showLib();
+  if(listOpen())drawLib();
 }
 function setClips(files){
   const m=new Map();for(const f of files)m.set(f.name,f);
@@ -708,12 +709,14 @@ function drawYt(){
 $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;const id=ytId(e.target.value);if(id)addVideo(id);persist();packLink(S.set);drawYt()};
 
 /* ---- watch ---- */
-/* A library of YouTube videos, and the saved video of the current set. Tapping one plays all of it with subtitles.
+/* Laid out like the feed: one video per swipe, played whole, with subtitles. The videos are the library of YouTube videos, newest first,
+   and the saved video of the current set. The list, where videos are added, is behind a button.
    The saved video uses the set's script. YouTube uses the video's own subtitles, and doesn't play without Japanese ones made by a person.
    S.lib holds {id, title, len, ja, en, at, err}, newest first; ja and en are 'yes', 'auto' or 'no'. It belongs to no set.
    S.filmSpeed and S.noSubs ({ja, en}) are the player's speed and hidden subtitles.
-   S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
+   S.seen is the last video played, where Watch opens. S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
 let film=null;
+const listOpen=()=>panel==='watch'&&!$('library').hidden;
 const ownFilm=()=>audio.kind==='ep'&&$('app').classList.contains('video');
 const long=t=>{t=Math.round(t);return t<3600?fmt(t):Math.floor(t/3600)+':'+String(Math.floor(t%3600/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
 function library(){
@@ -731,7 +734,7 @@ async function look(v){
 let looking=false;
 async function lookAll(){
   if(looking||!srv)return;looking=true;
-  for(const v of [...library()])if(!(v.ja&&v.title)&&!v.err){try{await look(v)}catch(e){if(!v.err)break}if(panel==='watch'&&!film)drawLib()}
+  for(const v of [...library()])if(!(v.ja&&v.title)&&!v.err){try{await look(v)}catch(e){if(!v.err)break}if(listOpen())drawLib()}
   looking=false;
 }
 function drawLib(){
@@ -749,18 +752,56 @@ function drawLib(){
     }
     if(drop){const x=h('button','drop','×');x.setAttribute('aria-label','Remove '+name);x.onclick=drop;li.append(x)}ul.append(li);
   };
-  if(ownFilm())row(cur().name+' (saved video)',null,$('vid').duration||0,'yes',lines().some(l=>l.en)?'yes':'no',S.watch[S.set]||0,()=>play(null));
-  for(const v of [...library()].sort((a,b)=>b.at-a.at))row(v.title||'YouTube video '+v.id,'https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg',v.len,v.ja,v.en,S.watch['yt:'+v.id]||0,()=>play(v),()=>{
-    const i=S.lib.indexOf(v);S.lib.splice(i,1);persist();drawLib();status('Removed from the library.',()=>{S.lib.splice(i,0,v);persist();if(panel==='watch'&&!film)drawLib()});
+  if(ownFilm())row(cur().name+' (saved video)',null,$('vid').duration||0,'yes',lines().some(l=>l.en)?'yes':'no',S.watch[S.set]||0,()=>showReel({own:true}));
+  for(const v of [...library()].sort((a,b)=>b.at-a.at))row(v.title||'YouTube video '+v.id,'https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg',v.len,v.ja,v.en,S.watch['yt:'+v.id]||0,()=>showReel(v),()=>{
+    const i=S.lib.indexOf(v);S.lib.splice(i,1);persist();drawLib();status('Removed from the library.',()=>{S.lib.splice(i,0,v);persist();if(listOpen())drawLib()});
   },v.err,v.id);
   drawDl();
   $('noFilms').hidden=!!ul.children.length;
 }
 /* The list, in place of whatever was playing. */
-function showLib(m){
-  closeWatch();if(document.fullscreenElement)document.exitFullscreen();
-  $('p-watch').classList.remove('play');$('stage').hidden=$('subs').hidden=true;$('library').hidden=false;$('filmMsg').textContent='';if(m)status(m);drawLib();lookAll();openDl();
+function showLib(){
+  closeWatch();reel=[];rat=-1;$('reel').textContent='';$('reel').hidden=true;$('library').hidden=false;$('library').scrollTop=0;$('app').classList.add('list');
+  $('filmMsg').textContent='';$('backBtn').hidden=!reelVideos().length;fit();drawLib();lookAll();openDl().then(()=>{if(listOpen())$('backBtn').hidden=!reelVideos().length});
 }
+/* The videos to swipe through. Ones known not to play are only in the list. */
+let reel=[],rat=-1;
+const keyOf=v=>v.own?'own':v.clip?'clip:'+v.clip:v.id,nameOf=v=>v.own?cur().name:v.title||'YouTube video '+v.id;
+function reelVideos(){
+  const out=ownFilm()?[{own:true}]:[],lib=library();
+  for(const v of lib){const d=dl.videos.find(d=>d.id===v.id);if(d?d.ja:srv&&!v.err&&(!v.ja||v.ja==='yes'))out.push(v)}
+  for(const d of dl.videos)if(d.ja&&!lib.some(v=>v.id===d.id))out.push(d);
+  return out;
+}
+/* Opens on the given video, or on the last one played. */
+async function showReel(first){
+  closeWatch();const turn=asked;if(!first){await openDl();if(turn!==asked||panel!=='watch')return}
+  const V=first?.clip?dl.clips.map(c=>({clip:c.name,title:c.title})):reelVideos(),want=first?keyOf(first):S.seen;
+  let i=V.findIndex(v=>keyOf(v)===want);if(i<0&&first){V.unshift(first);i=0}
+  if(!V.length){showLib();return}
+  reel=V.map(v=>({v}));rat=-1;$('library').hidden=true;$('app').classList.remove('list');const f=$('reel');f.hidden=false;fit();
+  const end=h('section','card end'),again=h('button','main','Back to the first one'),list=h('button','chip','See the list');again.onclick=()=>roll(0,true);list.onclick=showLib;
+  end.append(h('h2','','That\'s all of them'),h('p','','Add more YouTube links in the list.'),again,list);
+  f.replaceChildren(...reel.map(filmCard),end);roll(Math.max(0,i),true);
+}
+function filmCard(c){
+  const e=c.el=h('section','card'),tap=h('button','tap'),cap=h('div','cap wait');e.setAttribute('aria-label',nameOf(c.v));
+  if(c.v.id)for(const k of ['back','still']){const m=h('img',k);m.alt='';m.loading='lazy';m.src='https://i.ytimg.com/vi/'+c.v.id+'/mqdefault.jpg';e.append(m)}
+  tap.setAttribute('aria-label','Play or pause');tap.onclick=()=>{if(film)flip();else play(c)};
+  c.name=h('div','who',nameOf(c.v));c.msg=h('p');c.msg.setAttribute('role','status');cap.append(c.name,c.msg);e.append(h('div','shade'),tap,cap);return e;
+}
+/* Starts the video that is on screen now. With jump, it goes there first. */
+function roll(i,jump){
+  const f=$('reel');if(jump)f.scrollTo({top:f.children[i].offsetTop,behavior:'instant'});
+  if(i===rat)return;closeWatch();rat=i;if(reel[i])play(reel[i]);
+}
+function nextFilm(d){const f=$('reel'),e=f.children[Math.max(0,Math.min(reel.length,rat+d))];if(e)f.scrollTo({top:e.offsetTop,behavior:calm.matches?'instant':'smooth'})}
+$('reel').addEventListener('scrollend',()=>{
+  const f=$('reel'),H=f.clientHeight;if(!H||!reel.length)return;const i=Math.round(f.scrollTop/H);if(Math.abs(f.scrollTop-i*H)<4)roll(Math.min(i,reel.length));
+});
+new ResizeObserver(()=>{const f=$('reel'),e=f.children[rat];if(e)f.scrollTo({top:e.offsetTop,behavior:'instant'})}).observe($('reel'));
+/* The video on screen can't be played. The reason stays on its card, and a tap tries again. */
+function fail(m){const c=reel[rat];closeWatch();if(c)c.msg.textContent=m}
 /* Downloads, only in the Android app: Downloader.java does the work, and the page asks how far it is.
    YouTube's player can reach AndroidApp too, so each call shows the pass, which only this page can get. */
 let pass='',dl={videos:[],clips:[]},dlT=null;
@@ -768,10 +809,10 @@ async function openDl(){if(!droid||!srv)return;try{pass=pass||(await ask('pass')
 function readDl(redraw){
   clearTimeout(dlT);const old=dl;dl={videos:[],clips:[],...JSON.parse(droid.downloads(pass))};
   const busy=!!dl.now||!!dl.cutting;if(loading!==busy){loading=busy;awake(wake)}
-  if(old.cutting&&!dl.cutting)$('clipMsg').textContent=dl.clipProblem||'Saved. It\'s in the list of clips in Watch.';
+  if(old.cutting&&!dl.cutting)$('clipMsg').textContent=dl.clipProblem||'Saved. It\'s under List, in Clips.';
   document.querySelectorAll('#clipBox .go').forEach(b=>b.disabled=!!dl.cutting);
   if(old.now&&!dl.now&&dl.videos.some(d=>d.id===old.now.id))status('Downloaded.');
-  if(panel==='watch'&&!film){if(redraw||old.now?.id!==dl.now?.id||old.cutting!==dl.cutting)drawLib();else drawNow()}
+  if(listOpen()){if(redraw||old.now?.id!==dl.now?.id||old.cutting!==dl.cutting)drawLib();else drawNow()}
   if(loading)dlT=setTimeout(readDl,700);
 }
 function download(id){
@@ -791,10 +832,10 @@ function drawDl(){
   },mb=n=>n<1e6?Math.max(1,Math.round(n/1024))+' KB':Math.round(n/1048576)+' MB';
   $('dlList').replaceChildren(...dl.videos.map(d=>{
     const subs=[d.ja&&'Japanese',d.en&&'English'].filter(Boolean).join(' and ');
-    return row(d.title,long(d.length)+' · '+mb(d.size)+' · '+(subs?subs+' subtitles':'no subtitles')+(d.subsFailed?' (YouTube refused some)':''),()=>play(library().find(v=>v.id===d.id)||d),()=>droid.removeDownload(pass,d.id));
+    return row(d.title,long(d.length)+' · '+mb(d.size)+' · '+(subs?subs+' subtitles':'no subtitles')+(d.subsFailed?' (YouTube refused some)':''),()=>showReel(library().find(v=>v.id===d.id)||d),()=>droid.removeDownload(pass,d.id));
   }));
   $('clipsBox').hidden=!dl.clips.length;
-  $('clipList').replaceChildren(...dl.clips.map(c=>row(c.title,tenth(c.start)+' to '+tenth(c.end)+' · '+(c.name.endsWith('m4a')?'Sound':'Video')+' · '+mb(c.size),()=>play({clip:c.name}),()=>droid.removeClip(pass,c.name))));
+  $('clipList').replaceChildren(...dl.clips.map(c=>row(c.title,tenth(c.start)+' to '+tenth(c.end)+' · '+(c.name.endsWith('m4a')?'Sound':'Video')+' · '+mb(c.size),()=>showReel({clip:c.name,title:c.title}),()=>droid.removeClip(pass,c.name))));
 }
 $('dlStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
 
@@ -833,84 +874,101 @@ async function savedCaptions(id){
   return c;
 }
 let asked=0;
-/* Plays a video of the library, the saved video, or {clip}. A downloaded video plays from the phone, also without internet. */
-async function play(video){
-  closeWatch();const v=$('film'),own=!video,id=video?.id,clip=video?.clip,got=!!id&&dl.videos.some(d=>d.id===id),file=own||got||!!clip,key=own?S.set:clip?null:'yt:'+id,from=key&&S.watch[key]||0;let cap=null;
+/* Plays the video of a card: one of the library, the saved video, or a clip. A downloaded video plays from the phone, also without internet. */
+async function play(c){
+  closeWatch();const video=c.v,v=$('film'),{own,id,clip}=video,got=!!id&&dl.videos.some(d=>d.id===id),file=own||got||!!clip,key=own?S.set:clip?null:'yt:'+id,from=key&&S.watch[key]||0,turn=asked;let cap=null;
+  c.msg.textContent='';if(!clip){S.seen=keyOf(video);persist()}
   if(clip)cap={ja:[],en:[]};
-  else if(got){
-    const turn=asked;try{cap=await savedCaptions(id)}catch(e){if(turn===asked&&panel==='watch')status(why(e));return}
-    if(turn!==asked||panel!=='watch')return;status(cap.en.length?'':'This video has no English subtitles.');video.at=Date.now();
-  }else if(!own){
-    if(!srv){status('YouTube only plays here when the app is opened with start.bat.');return}
-    if(!caps[id])status('Looking for Japanese subtitles…');const turn=asked;
-    try{cap=await captions(video)}catch(e){if(turn===asked&&panel==='watch'){status(why(e));drawLib()}return}
-    if(turn!==asked||panel!=='watch')return;status(cap.en.length?'':'This video has no English subtitles.');video.at=Date.now();
+  else if(!own){
+    if(!got&&!srv){fail('YouTube only plays here when the app is opened with start.bat.');return}
+    if(!got&&!caps[id])c.msg.textContent='Looking for Japanese subtitles…';
+    try{cap=await(got?savedCaptions(id):captions(video))}catch(e){if(turn===asked)fail(why(e));return}
+    if(turn!==asked)return;if(!cap.en.length)status('This video has no English subtitles.');video.at=Date.now();
   }
-  $('library').hidden=true;$('p-watch').classList.add('play');$('stage').hidden=$('subs').hidden=false;v.hidden=$('ctl').hidden=!file;$('p-watch').classList.toggle('local',file);$('stage').style.aspectRatio='';
+  c.msg.textContent='';c.name.textContent=$('filmName').textContent=nameOf(video);
+  const p=$('player');c.el.append(p);c.el.classList.add('live');p.hidden=false;p.className=file?'':'yt';v.hidden=!file;$('stage').style.aspectRatio='';
   const f=film={t:null,id:got?id:null,cues:own?lines():cap.ja};subs();
   if(file){
-    startCtl();
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
-    v.onerror=()=>showLib('This video file can\'t be played here. Try an MP4 file.');
-    v.src=own?audio.el.src:clip?'clips/'+clip:'videos/'+id+'/video.mp4';v.playbackRate=v.defaultPlaybackRate=S.filmSpeed||1;v.play().catch(()=>{});v.focus();
+    v.onerror=()=>fail('This video file can\'t be played here. Try an MP4 file.');
+    v.src=own?audio.el.src:clip?'clips/'+clip:'videos/'+id+'/video.mp4';v.playbackRate=v.defaultPlaybackRate=S.filmSpeed||1;v.play().catch(()=>{});
   }else{
     const y=f.frame=h('iframe');y.title='YouTube video';y.allow='autoplay; encrypted-media';y.referrerPolicy='strict-origin-when-cross-origin';
     y.src='https://www.youtube.com/embed/'+id+'?'+new URLSearchParams({enablejsapi:1,origin:location.origin,autoplay:1,playsinline:1,fs:0,rel:0,start:Math.floor(from)});
     $('stage').append(y);f.since=Date.now();
   }
+  startCtl();
   f.timer=setInterval(()=>{
-    if(file){if(v.readyState)f.t=v.currentTime;f.ended=v.ended;tickCtl()}
-    else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000)showLib('YouTube couldn\'t be reached. Check the internet connection.');if(film!==f)return}
+    if(file){if(v.readyState)f.t=v.currentTime;f.ended=v.ended}
+    else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000){fail('YouTube couldn\'t be reached. Check the internet connection.');return}}
+    tickCtl();
     if(f.t==null)return;if(key)S.watch[key]=f.ended?0:f.t;
     const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
   },100);
 }
 function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x){if(i==='subJa')paint($(i),x);else $(i).textContent=x}}
 function closeWatch(){
-  asked++;if(!film)return;if(full)setFull(false);$('ctl').hidden=$('clipBox').hidden=true;const v=$('film');clearInterval(film.timer);film.frame?.remove();film=null;
-  v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();awake(false);persist();
+  asked++;if(!film)return;if(full)setFull(false);if(document.fullscreenElement)document.exitFullscreen();const v=$('film'),p=$('player');clearInterval(film.timer);clearTimeout(idleT);film.frame?.remove();film=null;
+  v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();
+  /* Out of the card, which may be removed. */
+  p.closest('.card')?.classList.remove('live');p.hidden=true;$('p-watch').append(p);awake(false);persist();
 }
 /* ---- the player's controls ---- */
-/* For video files. YouTube's player has its own. f.cues are the lines, f.loop the line that repeats, f.until where Listen stops. */
-const tenth=t=>{t=Math.round(t*10)/10;return fmt(t)+'.'+Math.round(t*10)%10},use=(b,n)=>b.querySelector('use').setAttribute('href','#i-'+n);
+/* For video files and for YouTube, whose player also keeps its own. f.cues are the lines, f.loop the line that repeats, f.until where Listen stops. */
+const tenth=t=>{t=Math.round(t*10)/10;return fmt(t)+'.'+Math.round(t*10)%10};
 let full=false,idleT=null,cut={s:0,e:0};
-function setFull(on){full=on;$('app').classList.toggle('full',on);droid.fullscreen(on);$('fullBtn').textContent=on?'Exit full screen':'Full screen'}
-function wakeCtl(){clearTimeout(idleT);$('ctl').classList.remove('idle');idleT=setTimeout(()=>{if(!$('film').paused)$('ctl').classList.add('idle')},3000)}
+const low=matchMedia('(max-height:500px)'),place=()=>film.frame?film.t||0:$('film').currentTime,halted=()=>film.frame?film.state!==1:$('film').paused;
+/* Full screen and low screens get a large picture instead of the layout of the feed. */
+function fit(){
+  const big=full||!!document.fullscreenElement,on=panel==='watch'&&!listOpen()&&(big||low.matches),c=$('p-watch').classList;
+  $('app').classList.toggle('wide',on);c.toggle('flat',on);c.toggle('low',on&&low.matches);c.toggle('big',on&&big);$('fullBtn').lastElementChild.textContent=big?'Exit':'Full';
+}
+low.addEventListener('change',fit);
+function setFull(on){full=on;$('app').classList.toggle('full',on);droid.fullscreen(on);fit()}
+function wakeCtl(){clearTimeout(idleT);$('player').classList.remove('idle');idleT=setTimeout(()=>{if(film&&!halted())$('player').classList.add('idle')},3000)}
+/* YouTube only knows some speeds. */
+const tubeSpeed=()=>({.6:.75,.85:.75})[S.filmSpeed]||S.filmSpeed||1;
 function startCtl(){
-  $('cSpeed').value=S.filmSpeed||1;$('cClip').hidden=!film.id;$('clipBox').hidden=true;$('cClip').setAttribute('aria-pressed',false);$('cSeek').value=0;
+  const y=!!film.frame;for(const o of $('cSpeed').options)o.hidden=o.disabled=y&&/[68]/.test(o.value);
+  $('cSpeed').value=y?tubeSpeed():S.filmSpeed||1;$('cClip').hidden=!film.id;clipping(false);$('cSeek').value=0;$('cSeek').style.setProperty('--p','0%');
   $('cPrev').disabled=$('cNext').disabled=$('cLoop').disabled=!film.cues.length;drawSubs();drawLoop();wakeCtl();
 }
 function drawSubs(){for(const [b,p,k] of [['cJa','subJa','ja'],['cEn','subEn','en']]){const off=!!S.noSubs?.[k];$(b).setAttribute('aria-pressed',!off);$(p).hidden=off}}
 const drawLoop=()=>$('cLoop').setAttribute('aria-pressed',!!film.loop);
 function tickCtl(){
-  const v=$('film'),f=film,d=v.duration||0,s=$('cSeek');
-  if(f.until!=null&&v.currentTime>=f.until){f.until=null;v.pause()}
-  if(f.loop&&!v.paused&&(v.currentTime>=f.loop.e+.1||v.ended))v.currentTime=f.loop.s;
-  if(+s.max!==d&&d)s.max=d;if(!f.drag)s.value=v.currentTime;
-  for(const [i,x] of [['cNow',long(f.drag?+s.value:Math.floor(v.currentTime))],['cLen',long(d)]])if($(i).textContent!==x)$(i).textContent=x;
-  const n=v.paused?'play':'pause';if(f.icon!==n){f.icon=n;use($('cPlay'),n);$('cPlay').setAttribute('aria-label',n==='play'?'Play':'Pause')}
+  const v=$('film'),f=film,t=place(),d=(f.frame?f.len:v.duration)||0,s=$('cSeek');
+  if(f.until!=null&&t>=f.until){f.until=null;pauseWatch()}
+  if(f.loop&&(!halted()||f.ended)&&(t>=f.loop.e+.1||f.ended))jump(f.loop.s);
+  if(+s.max!==d&&d)s.max=d;if(!f.drag)s.value=t;s.style.setProperty('--p',(d?s.value/d*100:0)+'%');
+  for(const [i,x] of [['cNow',long(f.drag?+s.value:Math.floor(t))],['cLen',long(d)]])if($(i).textContent!==x)$(i).textContent=x;
+  $('player').classList.toggle('stopped',!f.frame&&v.paused);
 }
+/* YouTube still reports the old place for a moment after a jump. */
+function jump(t){if(film.frame){film.t=t;film.ended=false;film.moved=Date.now();tell({event:'command',func:'seekTo',args:[t,true]})}else $('film').currentTime=t}
 /* Moving by hand ends Listen. A repeating line follows to the new place. */
-function seek(t){const v=$('film'),f=film;f.until=null;v.currentTime=Math.max(0,Math.min(t,v.duration||t));if(f.loop)f.loop=lineAt(v.currentTime)||f.loop;wakeCtl()}
+function seek(t){const f=film,d=f.frame?f.len:$('film').duration;f.until=null;t=Math.max(0,Math.min(t,d||t));jump(t);if(f.loop)f.loop=lineAt(t)||f.loop;wakeCtl()}
 const lineAt=t=>film.cues.findLast(l=>l.s<=t+.05)||film.cues[0];
-function flip(){const v=$('film');film.until=null;if(v.paused)v.play().catch(()=>{});else v.pause()}
+function flip(){film.until=null;if(!halted())pauseWatch();else if(film.frame)tell({event:'command',func:'playVideo',args:[]});else $('film').play().catch(()=>{})}
 function hop(d){
-  const t=$('film').currentTime,L=film.cues,i=L.findLastIndex(l=>l.s<=t+.05),to=d>0?L[i+1]:i<0?L[0]:L[t-L[i].s>1.5?i:Math.max(0,i-1)];if(to)seek(to.s);
+  const t=place(),L=film.cues,i=L.findLastIndex(l=>l.s<=t+.05),to=d>0?L[i+1]:i<0?L[0]:L[t-L[i].s>1.5?i:Math.max(0,i-1)];if(to)seek(to.s);
 }
-$('cPlay').onclick=flip;$('cPrev').onclick=()=>hop(-1);$('cNext').onclick=()=>hop(1);
-$('cBack').onclick=()=>seek($('film').currentTime-5);$('cFwd').onclick=()=>seek($('film').currentTime+5);
+$('cPrev').onclick=()=>hop(-1);$('cNext').onclick=()=>hop(1);
+$('cBack').onclick=()=>seek(place()-5);$('cFwd').onclick=()=>seek(place()+5);
 $('cSeek').oninput=()=>{if(film){film.drag=true;wakeCtl()}};$('cSeek').onchange=e=>{if(film){film.drag=false;seek(+e.target.value)}};
-$('cSpeed').onchange=e=>{S.filmSpeed=+e.target.value;persist();const v=$('film');v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl()};
-$('cLoop').onclick=()=>{film.loop=film.loop?null:lineAt($('film').currentTime);drawLoop();wakeCtl()};
+$('cSpeed').onchange=e=>{
+  S.filmSpeed=+e.target.value;persist();const v=$('film');if(film.frame)tell({event:'command',func:'setPlaybackRate',args:[S.filmSpeed]});else v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl();
+};
+$('cLoop').onclick=()=>{film.loop=film.loop?null:lineAt(place());drawLoop();wakeCtl()};
 for(const [b,k] of [['cJa','ja'],['cEn','en']])$(b).onclick=()=>{S.noSubs={...S.noSubs,[k]:!S.noSubs?.[k]};persist();drawSubs();wakeCtl()};
-/* Where the controls lie on the picture, the first tap only shows them. */
-$('film').onclick=()=>{if(!film)return;if($('ctl').classList.contains('idle')&&matchMedia('(max-height:500px)').matches)wakeCtl();else flip()};
+/* Where the buttons lie on the picture, the first tap only shows them. */
+$('film').onclick=()=>{if(!film)return;if($('player').classList.contains('idle')&&low.matches)wakeCtl();else flip()};
 
 /* Cutting a clip out of a downloaded video. Downloader.java adds 0.25 s on both sides, so Listen does too. */
 const drawCut=()=>document.querySelectorAll('.cut').forEach(r=>r.querySelector('b').textContent=tenth(cut[r.dataset.k]));
 function cutLine(){const l=film.cues.length?lineAt($('film').currentTime):null,t=$('film').currentTime;cut=l?{s:l.s,e:l.e}:{s:t,e:t+3};$('clipMsg').textContent='';drawCut()}
-$('cClip').onclick=()=>{const b=$('clipBox');b.hidden=!b.hidden;$('cClip').setAttribute('aria-pressed',!b.hidden);if(!b.hidden){cutLine();b.scrollIntoView({block:'end'})}};
+function clipping(on){$('clipBox').hidden=!on;$('player').classList.toggle('clipping',on);if(on)cutLine()}
+$('cClip').onclick=()=>clipping(true);$('clipShut').onclick=()=>clipping(false);
 $('clipLine').onclick=cutLine;
 document.querySelectorAll('.cut').forEach(r=>{
   const k=r.dataset.k,set=t=>{cut[k]=Math.max(0,Math.min(t,$('film').duration||t));$('clipMsg').textContent='';drawCut()};
@@ -932,29 +990,30 @@ addEventListener('message',e=>{
   let m;try{m=JSON.parse(e.data)}catch(x){return}
   if(!f.heard){f.heard=true;tell({event:'command',func:'addEventListener',args:['onError']})}
   const code=m.event==='onError'?m.info?.errorCode??m.info:m.info?.videoData?.errorCode;
-  if(code){showLib(+code===101||+code===150||+code===153?'The owner of this video only allows it on YouTube.':'YouTube can\'t play this video here.');return}
-  const s=m.info?.playerState;if(s!=null&&s!==f.state){f.state=s;f.ended=s===0;awake(s===1);if(s===1)f.began=true;if(s===2)persist()}
-  if(f.began&&m.info?.currentTime!=null)f.t=m.info.currentTime;
+  if(code){fail(+code===101||+code===150||+code===153?'The owner of this video only allows it on YouTube.':'YouTube can\'t play this video here.');return}
+  const s=m.info?.playerState;if(s!=null&&s!==f.state){f.state=s;f.ended=s===0;awake(s===1);if(s===1&&!f.began){f.began=true;if(tubeSpeed()!==1)tell({event:'command',func:'setPlaybackRate',args:[tubeSpeed()]})}if(s===2)persist()}
+  if(m.info?.duration)f.len=m.info.duration;
+  if(f.began&&m.info?.currentTime!=null&&!(Date.now()-f.moved<500))f.t=m.info.currentTime;
 });
-$('watchBtn').onclick=()=>openPanel('watch');
-$('backBtn').onclick=()=>{if(film)showLib();else openPanel('')};
+$('watchBtn').onclick=()=>{if(listOpen())showReel();else openPanel('watch')};
+$('backBtn').onclick=()=>showReel();$('listBtn').onclick=showLib;
 $('filmUrl').oninput=async e=>{
   const id=ytId(e.target.value),msg=$('filmMsg');if(!id){msg.textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'';return}
   e.target.value='';if(library().some(v=>v.id===id)){msg.textContent='That video is already in your library.';return}
   const v=addVideo(id);persist();drawLib();if(!srv){msg.textContent='Added. Open the app with start.bat to check and play it.';return}
   msg.textContent='Added. Checking its subtitles…';
   try{await look(v);msg.textContent=v.ja==='yes'?'Added. Tap it to play.':'Added, but it can\'t be played: '+(v.ja==='auto'?'its Japanese subtitles are only auto-generated.':'it has no Japanese subtitles.')}catch(x){msg.textContent='Added, but it couldn\'t be checked. '+why(x)}
-  if(panel==='watch'&&!film)drawLib();
+  if(listOpen()){drawLib();$('backBtn').hidden=!reelVideos().length}
 };
 $('filmFile').onchange=e=>{
   const f=e.target.files[0];if(!f)return;e.target.value='';
   if(!/^video/.test(f.type)){$('filmMsg').textContent='That file isn\'t a video this browser knows. Try an MP4 file.';return}
-  setEp(f);thenPack(S.set,keepEp(S.set,f));
+  setEp(f);thenPack(S.set,keepEp(S.set,f));showReel({own:true});
 };
 /* The whole screen shows the subtitles too, unlike the video's own full-screen button. */
 $('fullBtn').hidden=droid?!droid.fullscreen:!document.fullscreenEnabled;
 $('fullBtn').onclick=()=>droid?setFull(!full):document.fullscreenElement?document.exitFullscreen():$('p-watch').requestFullscreen().catch(()=>status('The browser didn\'t allow full screen.'));
-document.addEventListener('fullscreenchange',()=>{$('fullBtn').textContent=document.fullscreenElement?'Exit full screen':'Full screen'});
+document.addEventListener('fullscreenchange',fit);
 addEventListener('pagehide',()=>{if(film)persist()});
 
 /* ---- import ---- */
@@ -1192,9 +1251,9 @@ $('updBtn').onclick=()=>{openPanel('updates');$('p-updates').scrollTop=0};$('upd
 addEventListener('keydown',e=>{
   if($('dict').open)return;
   if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(e.key==='Escape'&&panel){if(film)showLib();else openPanel('');return}
-  if(film&&!film.frame){
-    const k={' ':flip,ArrowLeft:()=>seek($('film').currentTime-5),ArrowRight:()=>seek($('film').currentTime+5),ArrowUp:()=>hop(-1),ArrowDown:()=>hop(1)}[e.key];
+  if(e.key==='Escape'&&panel){if(full)setFull(false);else openPanel('');return}
+  if(panel==='watch'&&!listOpen()){
+    const big=$('p-watch').classList.contains('big'),k={ArrowUp:()=>big?hop(-1):nextFilm(-1),ArrowDown:()=>big?hop(1):nextFilm(1),...(film&&{' ':flip,ArrowLeft:()=>seek(place()-5),ArrowRight:()=>seek(place()+5)})}[e.key];
     if(k&&!(e.key===' '&&e.target.closest('button'))){e.preventDefault();k()}return;
   }
   if(panel||(e.key===' '&&e.target.closest('button:not(.tap)')))return;
