@@ -214,6 +214,245 @@ function paint(el,t){
   if(known&&t)el.replaceChildren(...colors(t).map(([x,c])=>c?h('span',c,x):x));else el.textContent=t;
 }
 
+/* ---- dictionary ---- */
+/* Yomitan dictionaries (.zip, format 3), kept in their own IndexedDB database on this device. Tapping a word in the feed or in Watch looks it up.
+   "dicts" holds {id, title, words, ready}. "rows" holds {k: the word and its reading, d: dictionary id, m: 1 for pitch accent and frequency, v: Yomitan's own row, as JSON}.
+   Rows of a dictionary have the keys id*1e7 and up, so that it can be removed in one go. */
+let dicts=[],dictDb=null;
+const openDicts=()=>dictDb??=new Promise((res,rej)=>{
+  const r=indexedDB.open('shadowing-dict',1);
+  r.onupgradeneeded=()=>{r.result.createObjectStore('dicts',{keyPath:'id',autoIncrement:true});r.result.createObjectStore('rows').createIndex('k','k',{multiEntry:true})};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>{dictDb=null;rej(r.error)};
+});
+const got=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function inDicts(store,work){
+  const t=(await openDicts()).transaction(store,'readwrite',{durability:'relaxed'}),r=work(t.objectStore(store));
+  await new Promise((res,rej)=>{t.oncomplete=res;t.onerror=t.onabort=()=>rej(t.error||new Error('The dictionary couldn\'t be saved.'))});return r?.result;
+}
+async function loadDicts(){
+  try{dicts=await got((await openDicts()).transaction('dicts').objectStore('dicts').getAll())}catch(e){dicts=[]}
+  $('app').classList.toggle('dict',dicts.some(d=>d.ready));if(panel==='set')drawDicts();
+}
+async function dropDict(id){await inDicts('rows',s=>s.delete(IDBKeyRange.bound(id*1e7,id*1e7+1e7,false,true)));await inDicts('dicts',s=>s.delete(id))}
+async function addDict(f,say){
+  const z=new Map((await zipDir(f)).map(e=>[e.name,e])),bad=new Error('"'+f.name+'" isn\'t a Yomitan dictionary.');
+  const read=async e=>{
+    const b=await zipPart(f,e);if(!e.how)return JSON.parse(await b.text());
+    let open;try{open=new DecompressionStream('deflate-raw')}catch(x){throw new Error(droid?'Update "Android System WebView" in the Play Store, then try again.':'This browser is too old to open dictionaries.')}
+    try{return JSON.parse(await new Response(b.stream().pipeThrough(open)).text())}catch(x){throw new Error('"'+f.name+'" is damaged. Download it again.')}
+  };
+  if(!z.has('index.json'))throw bad;const info=await read(z.get('index.json')),title=String(info.title||f.name);
+  if((info.format??info.version)!==3)throw new Error('"'+title+'" is in an old format. Look for a newer version of it.');
+  const banks=[...z.values()].filter(e=>/^term(_meta)?_bank_\d+\.json$/.test(e.name));
+  if(!banks.length)throw new Error('"'+title+'" has no words in it. Kanji-only dictionaries aren\'t supported.');
+  await loadDicts();if(dicts.some(d=>d.title===title))throw new Error('"'+title+'" is already here.');
+  const d={title,words:0,ready:false};d.id=await inDicts('dicts',s=>s.add(d));
+  try{
+    let key=d.id*1e7;
+    for(const [i,e] of banks.entries()){
+      say('Adding "'+title+'": '+Math.floor(i/banks.length*100)+'%. Keep the app open.');
+      const all=await read(e),m=e.name.startsWith('term_meta')?1:0;
+      for(let n=0;n<all.length;n+=5000)await inDicts('rows',s=>{
+        for(const r of all.slice(n,n+5000))s.put({k:m||!r[1]||r[1]===r[0]?[r[0]]:[r[0],r[1]],d:d.id,m,v:JSON.stringify(r)},key++);
+      });
+      if(!m)d.words+=all.length;
+    }
+    d.ready=true;await inDicts('dicts',s=>s.put(d));
+  }catch(e){
+    await dropDict(d.id).catch(()=>{});
+    throw e?.name==='QuotaExceededError'?new Error('There isn\'t enough free space for "'+title+'".'):e;
+  }
+  return title;
+}
+let adding=false;
+function drawDicts(){
+  $('dicts').replaceChildren(...dicts.map(d=>{
+    const li=h('li'),t=h('span','',d.title),x=h('button','chip','Remove');x.setAttribute('aria-label','Remove '+d.title);x.disabled=adding;
+    t.append(h('small','',d.ready?(d.words?d.words.toLocaleString('en')+' entries':'Pitch accent or frequency'):adding?'Being added':'Not finished. Remove it and add it again.'));
+    x.onclick=async()=>{
+      if(!x.dataset.sure){x.dataset.sure=1;x.textContent='Tap again';return}
+      x.disabled=adding=true;$('dictFile').disabled=true;x.textContent='Removing…';let m='';try{await dropDict(d.id)}catch(e){m='It wasn\'t removed. '+e.message}
+      adding=$('dictFile').disabled=false;$('dictMsg').textContent=m;loadDicts();
+    };
+    li.append(t,x);return li;
+  }));
+}
+$('dictFile').onchange=async e=>{
+  const fs=[...e.target.files],msg=$('dictMsg'),done=[],bad=[];e.target.value='';if(!fs.length||adding)return;
+  adding=e.target.disabled=true;awake(true);navigator.storage?.persist?.().catch(()=>{});
+  for(const f of fs)try{done.push(await addDict(f,m=>{msg.textContent=m;if(dicts.every(d=>d.ready))loadDicts()}))}catch(x){bad.push(x.message)}
+  adding=e.target.disabled=false;if(!audio.el||audio.el.paused)awake(false);await loadDicts();
+  msg.textContent=[...bad,done.length?'Added. Tap a word in the Japanese to look it up.':''].filter(Boolean).join(' ');
+};
+addEventListener('beforeunload',e=>{if(adding)e.preventDefault()});
+
+/* Undoing conjugation. A rule is [ending, what replaces it, kinds it applies to, kinds it leaves]. The text itself can be of any kind but the HIDDEN ones.
+   Kinds: v1, v5, vk (来る), vs (する) and adj-i as in the dictionaries; te; stem (ます), a5 and a1 (ない), e5 (ば), on and ond (た and だ) are what's left before an ending. */
+const HIDDEN=['a5','a1','on','ond'];
+const UNDO=(()=>{
+  const R=[],add=(ends,to,from,left)=>{for(const x of ends.split(' '))R.push([x==='-'?'':x,to,from.split(' '),left.split(' ')])};
+  add('た たら たり','','end','on');add('だ だら だり','','end','ond');add('て','','te','on');add('で','','te','ond');
+  for(const [q,z] of [['て',''],['で','゛']]){
+    const v=x=>z?x.replace(/^./,c=>({ち:'じ',と:'ど',た:'だ'})[c]):x;
+    add(['いる','る','みる','くれる','あげる'].map(x=>q+x).join(' '),q,'v1','te');
+    add([...['おく','く','いく','しまう','ある','もらう','やる'].map(x=>q+x),v('ちゃう'),v('ちまう'),v('とく'),v('とる'),v('たる')].join(' '),q,'v5','te');
+    add(q+'くる '+q+'来る',q,'vk','te');add(q+'ほしい '+q+'欲しい',q,'adj-i','te');add(q+'くださる',q,'v5','te');
+    add(['も','は','ください','下さい','へん','ん','から'].map(x=>q+x).join(' ')+' '+v('ちゃ'),q,'end','te');
+  }
+  add('ます ました ましたら まして ません ませんでした ましょう ませ ながら なさい な そう つつ','','end','stem');
+  add('たい やすい にくい づらい','','adj-i','stem');add('すぎる 過ぎる','','v1','stem');add('たがる はる','','v5','stem');
+  add('ない','','adj-i','a5 a1');add('ず ずに ぬ ん んかった へん へんかった なきゃ なくちゃ なけりゃ ねえ ねぇ ねー ざる','','end','a5 a1');
+  add('せる れる','','v1','a5');add('す','','v5','a5');add('させる られる','','v1','a1');add('さす','','v5','a1');
+  add('る','','v1','e5');add('ば','','end','e5');add('れる','る','v1','v1 vk');add('れば','る','end','v1 vk');add('ろ','る','end','v1');add('よう','る','end','v1 vk');
+  add('-','る','stem a1 on','v1 vk');
+  for(const [u,r] of Object.entries(ROWS)){add(r[0],u,'a5','v5');add(r[1],u,'stem','v5');add(r[2],u,'e5','v5');add(r[3]+'う '+r[3]+'っ',u,'end','v5')}
+  for(const u of 'うつる')add('っ',u,'on','v5');for(const u of 'ぬぶむ')add('ん',u,'ond','v5');
+  add('い','く','on','v5');add('し','す','on','v5');add('い','ぐ','ond','v5');add('う','う','on','v5');add('行っ','行く','on','v5');add('いっ','いく','on','v5');
+  add('さい','さる','stem','v5');add('しゃい','しゃる','stem','v5');
+  add('し','する','stem a1 on','vs');add('さ','する','a5','vs');add('せ せえ','する','a1','vs');add('すれ','する','e5','vs');add('しよう しよっ しろ せよ','する','end','vs');
+  add('き','くる','stem on','vk');add('こ けえ','くる','a1','vk');add('こい こよう','くる','end','vk');add('来い','来る','end','vk');
+  add('く かった かったら かったり ければ けりゃ さ そう','い','end','adj-i');add('くて','い','te','adj-i');add('くない','い','adj-i','adj-i');add('すぎる 過ぎる','い','v1','adj-i');add('なさそう','ない','end','adj-i');
+  return R;
+})();
+/* Every word a text can be a form of, as [word, kinds or null for the text itself, steps]. */
+function uninflect(w){
+  const out=[[w,null,0]],seen=new Set();
+  for(const [x,kinds,n] of out){
+    if(n>9)break;
+    for(const [end,to,from,left] of UNDO){
+      if(!x.endsWith(end)||(kinds?!from.some(k=>kinds.includes(k)):from.every(k=>HIDDEN.includes(k))))continue;
+      const y=x.slice(0,x.length-end.length)+to,key=y+left;if(!y||(!end&&!/[いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ来\u3400-\u9fff]$/.test(x))||seen.has(key))continue;
+      /* 行って is far more often 行く than 行う. */
+      seen.add(key);out.push([y,left,n+(to==='行く'?.5:1)]);
+    }
+  }
+  return out;
+}
+const hira=t=>t.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+async function rowsOf(list){
+  const ix=(await openDicts()).transaction('rows').objectStore('rows').index('k'),ready=new Set(dicts.filter(d=>d.ready).map(d=>d.id));
+  return new Map(await Promise.all([...new Set(list)].map(async w=>[w,(await got(ix.getAll(w))).filter(r=>ready.has(r.d))])));
+}
+/* The words that start at a place in the text, longest first: {word, reading, n: letters used, steps, score, defs, meta}. */
+async function findWords(t,from=0,whole){
+  const text=t.slice(from,from+24).split(/[\n\s。、！？!?「」…]/)[0],want=new Map();
+  for(let n=text.length;n;n--){
+    const x=text.slice(0,n);for(const y of new Set([x,hira(x)]))for(const [w,kinds,steps] of uninflect(y)){if(!want.has(w))want.set(w,[]);want.get(w).push({n,kinds,steps:steps+(y===x?0:1)})}
+    if(whole)break;
+  }
+  const words=new Map(),more=new Map();
+  const take=(r,v,use,w)=>{
+    const id=v[0]+'\n'+(v[1]||v[0]);let o=words.get(id);if(!o)words.set(id,o={word:v[0],reading:v[1]||v[0],n:0,steps:99,score:-1e9,own:false,defs:[],meta:[]});
+    if(use.n>o.n||(use.n===o.n&&use.steps<o.steps)){o.n=use.n;o.steps=use.steps}
+    o.own||=v[0]===w;o.score=Math.max(o.score,+v[4]||0);if(!o.defs.some(d=>d.v===r.v&&d.d===r.d))o.defs.push({d:r.d,v:r.v,tags:v[2]||'',score:+v[4]||0,gloss:v[5]||[]});
+  };
+  for(const [w,rows] of await rowsOf(want.keys()))for(const r of rows){
+    if(r.m)continue;const v=JSON.parse(r.v),kinds=(v[3]||'').split(' ');
+    const use=want.get(w).filter(u=>!u.kinds||kinds.some(k=>k&&u.kinds.some(x=>k.startsWith(x)))).sort((a,b)=>b.n-a.n||a.steps-b.steps)[0];if(!use)continue;
+    /* Some entries only name the word they are a form of. */
+    const links=(v[5]||[]).filter(Array.isArray).map(g=>g[0]);
+    if(links.length){for(const l of links)if(!more.has(l)||more.get(l).n<use.n)more.set(l,{n:use.n,steps:use.steps+1,seq:v[6]});v[5]=v[5].filter(g=>!Array.isArray(g));if(!v[5].length)continue}
+    take(r,v,use,w);
+  }
+  if(more.size)for(const [w,rows] of await rowsOf(more.keys()))for(const r of rows){if(r.m)continue;const v=JSON.parse(r.v);if(v[0]===w&&v[6]===more.get(w).seq&&!(v[5]||[]).some(Array.isArray))take(r,v,more.get(w),w)}
+  /* In はいどうも, 廃道 only fits by its sound, and ends inside a word. Such words come last. */
+  const ends=new Set([...starts(t),t.length]),odd=o=>!o.own&&!o.steps&&!ends.has(from+o.n);
+  const all=[...words.values()].sort((a,b)=>odd(a)-odd(b)||b.n-a.n||a.steps-b.steps||b.own-a.own||b.score-a.score).slice(0,16);
+  const meta=await rowsOf(all.map(o=>o.word));
+  for(const o of all){
+    o.defs.sort((a,b)=>a.d-b.d||b.score-a.score);
+    for(const r of meta.get(o.word))if(r.m){const [w,kind,x]=JSON.parse(r.v),of=x?.reading;if(w===o.word&&(!of||hira(of)===hira(o.reading)))o.meta.push({d:r.d,kind,x})}
+  }
+  return all;
+}
+/* The letter of a text under the finger, or null. */
+function letterAt(el,x,y){
+  const w=document.createTreeWalker(el,4),r=document.createRange();let node,i=0,best=null,far=10;
+  while(node=w.nextNode())for(let k=0;k<node.length;k++,i++){
+    r.setStart(node,k);r.setEnd(node,k+1);
+    for(const b of r.getClientRects()){const d=Math.max(b.left-x,x-b.right,0)+Math.max(b.top-y,y-b.bottom,0);if(d<far){far=d;best=i}}
+  }
+  return best;
+}
+/* Starts at the word under the finger. On the た of 食べてた, that is 食べる. */
+async function wordsAround(t,i){
+  const S0=[...new Set([0,...starts(t)])].filter(s=>s<=i),s=S0.at(-1);
+  if(!/[\u3400-\u9fff々ァ-ヺ]/.test(t.slice(s,i+1)))for(const b of S0.slice(-5,-1)){
+    if(/[\n\s。、！？!?「」…]/.test(t.slice(b,i)))continue;const L=await findWords(t,b);if(L[0]?.steps&&b+L[0].n>i)return{L,s:b};
+  }
+  const L=await findWords(t,s);if(s===i||(L[0]&&s+L[0].n>i))return{L,s};
+  return{L:await findWords(t,i),s:i};
+}
+let resume=null,trail=[],lookups=0,shutAt=0;
+async function lookUp(el,e){
+  const t=el.textContent,i=letterAt(el,e.clientX,e.clientY);if(i==null||!JA.test(t[i]))return false;if(rec)return true;
+  const turn=++lookups,x=await wordsAround(t,i).catch(()=>null);if(turn!==lookups||$('dict').open||!el.isConnected||el.textContent!==t)return true;
+  if(!x){status('The dictionary couldn\'t be read.');return true}
+  resume=null;const f=film;
+  if(f){if(f.frame?f.state===1:!$('film').paused){pauseWatch();resume=()=>{if(film===f){if(f.frame)tell({event:'command',func:'playVideo',args:[]});else $('film').play().catch(()=>{})}}}}
+  else if(!$('app').classList.contains('paused')){stop();const c=feed[at];resume=()=>{if(feed[at]===c&&!panel)playLine()}}
+  trail=[];drawWords(x.L,t.slice(x.s,x.s+(x.L[0]?.n||i-x.s+1)));
+  try{history.pushState({p:panel,d:1},'')}catch(e){}
+  $('dict').showModal();$('dictBody').scrollTop=0;return true;
+}
+function drawWords(L,name){
+  $('dictFor').textContent=name;$('dictBack').hidden=!trail.length;$('dictBody').dataset.name=name;
+  $('dictBody').replaceChildren(...L.length?L.map(drawWord):[h('p','soft','No entry was found.')]);
+}
+async function follow(word){
+  const turn=++lookups,L=await findWords(word,0,true).catch(()=>[]),b=$('dictBody');if(turn!==lookups||!$('dict').open)return;
+  trail.push({name:b.dataset.name,nodes:[...b.childNodes],top:b.scrollTop});drawWords(L,word);b.scrollTop=0;
+}
+$('dictBack').onclick=()=>{lookups++;const x=trail.pop();if(!x)return;$('dictFor').textContent=$('dictBody').dataset.name=x.name;$('dictBody').replaceChildren(...x.nodes);$('dictBody').scrollTop=x.top;$('dictBack').hidden=!trail.length};
+$('dictShut').onclick=()=>$('dict').close();
+$('dict').onclick=e=>{if(e.target===$('dict'))$('dict').close()};
+$('dict').onclose=()=>{lookups++;$('dictBody').textContent='';trail=[];if(history.state?.d){shutAt=Date.now();history.back()}const go=resume;resume=null;if(!document.hidden)go?.()};
+$('subJa').onclick=e=>{if(film&&$('app').classList.contains('dict'))lookUp($('subJa'),e)};
+
+function drawWord(o){
+  const s=h('section','entry'),head=h('div','headword'),name=id=>dicts.find(d=>d.id===id)?.title.replace(/ ?[\[(].*$/,'')||'';head.lang='ja';head.append(h('b','',o.word));
+  if(o.reading!==o.word)head.append(h('span','read',o.reading));s.append(head);
+  const facts=h('div','facts');
+  for(const m of o.meta){
+    if(m.kind==='pitch')for(const p of m.x.pitches||[])facts.append(pitch(o.reading,p.position));
+    if(m.kind==='freq'){let f=m.x?.frequency??m.x;f=f?.displayValue??f?.value??f;if(typeof f!=='object')facts.append(h('span','',name(m.d)+': '+f))}
+  }
+  if(facts.firstChild)s.append(facts);let last=0;
+  for(const d of o.defs){
+    if(d.d!==last&&dicts.filter(x=>x.ready&&x.words).length>1)s.append(h('div','from',name(d.d)));last=d.d;
+    const b=h('div','def');if(d.tags)b.append(h('div','tags',d.tags));
+    const plain=d.gloss.filter(g=>typeof g==='string'||g.type==='text').map(g=>g.text??g),rich=d.gloss.filter(g=>g.type==='structured-content');
+    if(plain.length>1){const ul=h('ul');for(const g of plain)ul.append(h('li','',g));b.append(ul)}else if(plain.length)b.append(h('div','plain',plain[0]));
+    for(const g of rich)b.append(rendered(g.content));s.append(b);
+  }
+  return s;
+}
+/* The reading with a line over its high part, which ends where the pitch drops, and Yomitan's number for it. */
+function pitch(reading,at){
+  const e=h('span','pitch');e.lang='ja';const M=reading.match(/.[ゃゅょぁぃぅぇぉャュョァィゥェォ]?/g)||[];
+  const high=i=>typeof at==='string'?at[i]==='H':at===1?i===0:i>0&&(!at||i<at),drop=i=>typeof at==='string'?at[i]==='H'&&at[i+1]==='L':i===at-1;
+  M.forEach((m,i)=>e.append(h('i',(high(i)?'hi':'')+(drop(i)?' drop':''),m)));e.append(' ['+at+']');return e;
+}
+/* Yomitan's structured content. Only these tags and styles are used, and pictures are left out. */
+const TAGS=new Set('ruby rt rp table thead tbody tfoot tr td th span div ol ul li details summary'.split(' '));
+const STYLES=new Set('fontStyle fontWeight fontSize color background backgroundColor textDecorationLine textDecorationStyle textDecorationColor borderColor borderStyle borderRadius borderWidth verticalAlign textAlign textEmphasis margin marginTop marginLeft marginRight marginBottom padding paddingTop paddingLeft paddingRight paddingBottom wordBreak whiteSpace listStyleType'.split(' '));
+function rendered(c){
+  if(c==null)return'';if(Array.isArray(c)){const f=document.createDocumentFragment();f.append(...c.map(rendered));return f}
+  if(typeof c!=='object')return document.createTextNode(String(c));if(c.tag==='br')return h('br');if(c.tag==='img')return'';
+  let e;
+  if(c.tag==='a'){
+    const href=String(c.href||'');e=h('a');
+    if(href[0]==='?'){const q=new URLSearchParams(href).get('query');e.href='#';e.onclick=x=>{x.preventDefault();if(q)follow(q)}}
+    else if(/^https:\/\//.test(href)){e.href=href;e.target='_blank';e.rel='noopener noreferrer'}
+  }else e=h(TAGS.has(c.tag)?c.tag:'span');
+  if(c.lang)e.lang=c.lang;if(c.title)e.title=c.title;for(const k of ['colSpan','rowSpan'])if(c[k])e[k]=c[k];
+  for(const k of ['class','content'])if(c.data?.[k])e.dataset[k]=c.data[k];
+  for(const [k,v] of Object.entries(c.style||{}))if(STYLES.has(k)&&!/url\(|image/i.test(v))e.style[k]=typeof v==='number'?v+'em':Array.isArray(v)?v.join(' '):v;
+  e.append(rendered(c.content));
+  if(c.tag==='table'){const box=h('div','wide');box.append(e);return box}
+  return e;
+}
+
 /* ---- feed ---- */
 let feed=[],at=0,builtDay=today();
 const img=l=>audio.kind==='clips'&&l.img?audio.clips.get(l.img):l.img?null:S.set===BUILT.id&&hasBuilt?builtUrl(l.a.replace(/\.\w+$/,'.jpg')):null;
@@ -241,7 +480,7 @@ function makeCard(c){
   const back=h('img','back'),still=h('img','still');back.alt=still.alt='';back.hidden=still.hidden=true;
   const tap=h('button','tap');tap.setAttribute('aria-label','Play or pause');tap.append(icon('play'));tap.onclick=toggle;
   const cap=h('div','cap'),txt=h('div','txt'),who=h('div','who',cur().name+' ');who.append(h('span','','· Line '+l.n+' · '+fmt(l.s)));
-  const ja=h('p','ja');ja.lang='ja';paint(ja,l.ja);const mean=h('button','mean');mean.onclick=()=>meaning(c);
+  const ja=h('p','ja');ja.lang='ja';paint(ja,l.ja);ja.onclick=async e=>{if(!await lookUp(ja,e))toggle()};const mean=h('button','mean');mean.onclick=()=>meaning(c);
   txt.append(who,ja,mean);
   cap.append(txt,h('div','hint'));e.append(back,still,h('div','shade'),tap,cap,h('div','rail'));drawCard(c);return e;
 }
@@ -292,10 +531,12 @@ function openPanel(p,fromBack){
   closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
+  if($('dict').open){$('dict').close();return}
+  if(Date.now()-shutAt<1000){shutAt=0;if(panel&&!history.state?.p)try{history.pushState({p:panel},'')}catch(e){}return}
   const mine=Date.now()-leaving<1000,playing=!mine&&film;leaving=0;if(playing){if(full)setFull(false);else showLib()}
   if(mine||playing){if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true);
 });
@@ -829,20 +1070,30 @@ const thenPack=(id,done)=>done.then(ok=>{if(ok)return pack(id)});
 /* A changed YouTube link goes into the file too, once the typing stops. */
 function packLink(id){clearTimeout(packT[id]);const v=S.yt[id];if(phoneAt&&(!v||ytId(v)))packT[id]=setTimeout(()=>pack(id),1500)}
 $('phoneBtn').onclick=()=>{status('Saving…');pack(S.set)};
-/* Reads a .zip whose files aren't compressed, which is how server.py makes them. */
-async function unzip(f){
-  const bad=()=>new Error('That .zip isn\'t from this app, or it didn\'t download completely.');
-  const read=async(a,n)=>new DataView(await f.slice(a,a+n).arrayBuffer()),tail=Math.min(f.size,65557),t=await read(f.size-tail,tail);
+/* The files in a .zip: {name, size: as stored, how: 0 if not compressed, at}. */
+const badZip=()=>new Error('That .zip couldn\'t be read. It may not have downloaded completely.');
+const zipRead=async(f,a,n)=>new DataView(await f.slice(a,a+n).arrayBuffer());
+async function zipDir(f){
+  const bad=badZip,tail=Math.min(f.size,65557),t=await zipRead(f,f.size-tail,tail);
   let i=tail-22;while(i>=0&&t.getUint32(i,true)!==0x06054b50)i--;if(i<0)throw bad();
   const count=t.getUint16(i+10,true),len=t.getUint32(i+12,true),from=t.getUint32(i+16,true);if(from===0xffffffff||from+len>f.size)throw bad();
-  const d=await read(from,len),all=new Map();
+  const d=await zipRead(f,from,len),all=[];
   for(let p=0,k=0;k<count;k++){
-    if(p+46>len||d.getUint32(p,true)!==0x02014b50||d.getUint16(p+10,true))throw bad();
-    const size=d.getUint32(p+24,true),n=d.getUint16(p+28,true),at=d.getUint32(p+42,true),name=new TextDecoder().decode(new Uint8Array(d.buffer,p+46,n));
-    const o=await read(at,30),start=at+30+o.getUint16(26,true)+o.getUint16(28,true);if(start+size>f.size)throw bad();
-    all.set(name,f.slice(start,start+size));p+=46+n+d.getUint16(p+30,true)+d.getUint16(p+32,true);
+    if(p+46>len||d.getUint32(p,true)!==0x02014b50)throw bad();
+    const n=d.getUint16(p+28,true);
+    all.push({name:new TextDecoder().decode(new Uint8Array(d.buffer,p+46,n)),how:d.getUint16(p+10,true),size:d.getUint32(p+20,true),at:d.getUint32(p+42,true)});
+    p+=46+n+d.getUint16(p+30,true)+d.getUint16(p+32,true);
   }
-  if(!all.has('info.json'))throw bad();return all;
+  return all;
+}
+async function zipPart(f,{at,size}){
+  if(at+30>f.size)throw badZip();const o=await zipRead(f,at,30),start=at+30+o.getUint16(26,true)+o.getUint16(28,true);
+  if(start+size>f.size)throw badZip();return f.slice(start,start+size);
+}
+/* A video from server.py, which doesn't compress the files. */
+async function unzip(f){
+  const all=new Map(),dir=await zipDir(f);if(!dir.some(e=>e.name==='info.json')||dir.some(e=>e.how))throw new Error('That .zip isn\'t from this app.'+(dir.some(e=>e.name==='index.json')?' Add dictionaries under Video.':''));
+  for(const e of dir)all.set(e.name,await zipPart(f,e));return all;
 }
 async function unpack(f){
   const z=await unzip(f),x=JSON.parse(await z.get('info.json').text()),id=x.id,own=id===BUILT.id;
@@ -927,6 +1178,7 @@ document.addEventListener('visibilitychange',()=>{
 
 /* ---- keys ---- */
 addEventListener('keydown',e=>{
+  if($('dict').open)return;
   if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.key==='Escape'&&panel){if(film)showLib();else openPanel('');return}
   if(film&&!film.frame){
@@ -956,7 +1208,7 @@ async function connectServer(){
 moveMarks(S.done);delete S.done;
 if(!sets[S.set])S.set=BUILT.id;
 persist();document.querySelector('nav button').setAttribute('aria-pressed',true);
-if(droid)recall();buildFeed();loadStored();if(droid&&srv)loadVocab();
+if(droid)recall();loadDicts();buildFeed();loadStored();if(droid&&srv)loadVocab();
   try{
     const c=window.claude;if(!c?.use)return;
     const [d,u]=await Promise.all([c.use('db'),c.use('user')]);if(!d||!u)return;

@@ -148,6 +148,29 @@ a{color:#9fb0ff}
 #words button{width:100%;min-height:52px;padding:8px 0;text-align:left;font-size:20px;font-weight:500;overflow-wrap:anywhere}
 #words .more{display:block;font-size:15px;font-weight:400;white-space:pre-line}#words .more span{display:block}#words .more .soft{font-size:15px}
 #decks{list-style:none;padding:0;margin:12px 0}#decks li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#decks small{flex:none;color:var(--soft)}
+#dicts{list-style:none;padding:0;margin:12px 0}#dicts li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#dicts small{display:block;color:var(--soft)}#dicts .chip{flex:none}
+.file:has(:disabled){opacity:.5;cursor:default}
+
+/* dictionary: a sheet over the lower part of the screen. The data-* rules stand in for Jitendex's own style sheet. */
+.dict :is(.txt .ja,#subJa){pointer-events:auto;cursor:pointer}
+#dict{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:none;margin:0 auto;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--panel);color:#fff}
+#dict::backdrop{background:#0006}
+.sheet{display:flex;flex-direction:column;max-height:62dvh}
+.dictBar{flex:none;display:flex;align-items:center;gap:12px;padding:4px 4px 4px 16px;border-bottom:1px solid var(--line)}
+.dictBar b{flex:1;overflow-wrap:anywhere}.dictBar button{flex:none;min-width:44px;min-height:44px}#dictShut{font-size:24px;color:var(--soft)}
+#dictBody{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 24px;font-size:15px;overflow-wrap:anywhere;outline:0}
+.entry{padding:14px 0;border-bottom:1px solid var(--line)}.entry:last-child{border:0}
+.headword{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}.headword b{font-size:25px;line-height:1.3}.read{font-size:17px;color:#d5d6df}
+.facts{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:13px;color:var(--soft)}.pitch{font-size:15px;color:#fff}
+.pitch i{font-style:normal;border-top:2px solid #0000}.pitch .hi{border-top-color:var(--acc)}.pitch .drop{border-right:2px solid var(--acc)}
+.from{margin-top:12px;font-size:12px;color:var(--soft)}
+.def{margin-top:8px}.def .tags{font-size:12px;color:var(--soft)}.def .plain{white-space:pre-line}
+.def :is(ul,ol){margin:2px 0;padding-left:1.5em}.def rt{font-size:.6em}
+.def .wide{overflow-x:auto;margin:6px 0}.def table{border-collapse:collapse}.def :is(td,th){border:1px solid var(--line);padding:2px 8px;font-weight:400}
+.def [data-class=tag]{display:inline-block;margin:0 6px 2px 0;padding:0 7px;border-radius:5px;background:var(--chip);color:var(--soft);font-size:12px}
+.def [data-class=extra-box]{margin:6px 0;padding:4px 10px;border-left:3px solid var(--line);font-size:14px}
+.def [data-class=extra-label],.def [data-content=reference-label]{margin-right:6px;color:var(--soft);font-size:12px}
+.def [data-content=example-keyword]{color:#a3c9ff}.def [data-content=attribution-footnote]{display:none}
 #delSetBtn{margin-top:26px;color:#ff8d7a}
 #toast{position:absolute;left:12px;right:12px;top:54px;display:flex;align-items:center;gap:12px;padding:4px 14px;min-height:46px;border-radius:10px;background:#26262ff5;font-size:14px;opacity:0;visibility:hidden;transition:opacity .15s;z-index:5}
 #toast.on{opacity:1;visibility:visible}

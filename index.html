@@ -126,6 +126,11 @@
     <div class="row"><span>After that</span><button class="chip" id="autoBtn">Go to the next line</button></div>
     <p class="soft" id="autoNote"></p>
     <p class="soft keys">Keys: Space play, ↓ got it (next line), ← again, E meaning, R record, S shadow, M my take, C compare.</p>
+    <h2>Dictionary</h2>
+    <p class="soft">Add a Yomitan dictionary (.zip), then tap a word in the Japanese to look it up. It stays on this device. <a href="https://jitendex.org/" target="_blank" rel="noopener">Jitendex</a> is a good Japanese to English one, and <a href="https://yomitan.wiki/dictionaries/" target="_blank" rel="noopener">Yomitan's list</a> has more, also for pitch accent.</p>
+    <ul id="dicts"></ul>
+    <label class="file">Add a dictionary<input id="dictFile" type="file" accept=".zip" multiple></label>
+    <p class="soft" id="dictMsg" role="status"></p>
     <div id="phoneBox" hidden>
       <h2>On your phone</h2>
       <p class="soft" id="phoneNote"></p>
@@ -145,6 +150,10 @@
     <button id="delSetBtn" hidden>Remove this video</button>
   </section>
 
+  <dialog id="dict" aria-label="Dictionary"><div class="sheet">
+    <div class="dictBar"><button id="dictBack" hidden>← Back</button><b id="dictFor" lang="ja"></b><button id="dictShut" aria-label="Close">×</button></div>
+    <div id="dictBody" tabindex="-1"></div>
+  </div></dialog>
   <div id="toast" role="status"><span></span><button hidden>Undo</button></div>
   <nav aria-label="Main">
     <button data-p=""><svg><use href="#i-home"/></svg>Home</button>
