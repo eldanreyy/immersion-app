@@ -135,14 +135,16 @@ function drawBoxes(){
 
 /* ---- word colors ---- */
 /* Colors the Japanese by the user's VOCABS deck: green is mature, blue is in the deck, red isn't in it. Particles and endings stay plain.
+   The Yomitan dictionaries decide what is a word (cutUp). Until they have answered, without one, and for what they don't have, the deck's own words and the splitter do.
+   deck maps each deck word to whether it is mature.
    known maps every form a deck word can take to {m: mature, end: 0 takes no ending, 1 may take one, 2 needs one}. */
-let known=null;
+let known=null,deck=new Map();
 /* Where words start. On the phone Android finds them, as WebView may lack the Japanese dictionary. */
 const cutter=!droid?.wordStarts&&window.Intl?.Segmenter?new Intl.Segmenter('ja',{granularity:'word'}):null;
 const starts=t=>droid?.wordStarts?JSON.parse(droid.wordStarts(t)):cutter?[...cutter.segment(t)].map(s=>s.index):[0];
 const KANJI=/[\u3400-\u9fff々〆]/,KANA=/^[ぁ-ゖー]+$/,JA=/[ぁ-ゖァ-ヺ\u3400-\u9fff々]/;
 const ENDING=/(?:なかっ|なけれ|なきゃ|ない|なく|へん|させ|られ|れ|せ|ましょう?|ます|ませ|まし|たかっ|たい|たく|たら|たり|てい(?=[るたまなて])|てる|て|た|ちゃっ|ちゃう?|とる|とっ|ながら|なさい|そう|すぎ|やす[いく]|にく[いく]|ず|ば|る)+/y;
-const PLAIN=/^(?:って|った|っと|から|まで|より|みたい|たら|たり|です|でし|ます|まし|ませ|ない|なかっ?|なく|へん|たん|たか|んで|なん|やん|よね|けど|けども|けれど|けれども|のに|ので|ねん|もん|たい|よう|そう|じゃ|ちゃう?|ちゃん|くん|さん|て[るたくい]|でも|とか|とも|という|ていう|だし|やし|やけど|かな|かも|だっ|だろう?|でしょう?|なら|には|では|とは|ても|だけ|しか|ぐらい|くらい|ほど|など|ばかり|ばっか|さえ|らしい|による|として|する|した|して|しよう|しとる|いる|いた|いて|ある|あっ|あり|おる|とる|たる|れる|られ|れん|くれる?|させる?|しまう?|すか|すね)+[かねよなわでと]?$/;
+const PLAIN=/^(?:って|った|っと|から|まで|より|みたい|たら|たり|です|でし|ます|まし|ませ|ない|なかっ?|なく|へん|たん|たか|んで|なん|やん|よね|けど|けども|けれど|けれども|のに|ので|ねん|もん|たい|よう|そう|じゃ|ちゃう?|ちゃん|くん|さん|て[るたくい]|でも|とか|とも|という|ていう|だし|やし|やけど|かな|かも|だっ|だろう?|でしょう?|なら|には|では|とは|ても|だけ|しか|ぐらい|くらい|ほど|など|ばかり|ばっか|さえ|らしい|による|として|する|したら|した|して|しよう|しとる|いる|いた|いて|ある|あっ|あり|おる|とる|たる|れる|られ|れん|くれる?|させる?|しまう?|すか|すね)+[かねよなわでと]?$/;
 /* What can't follow a noun. In 終わる, the 終 isn't the noun 終. */
 const TAILED=/^(?:[えきぎぐげずづてびぶべぼむめりるれろ]|わ(?!け)|け(?!ど|れど)|く(?!らい|ん|だ|れ)|み(?!たい|んな)|い(?!る|な|い))/;
 const ROWS={う:'わいえお',く:'かきけこ',ぐ:'がぎげご',す:'さしせそ',つ:'たちてと',ぬ:'なにねの',ぶ:'ばびべぼ',む:'まみめも',る:'らりれろ'};
@@ -169,15 +171,19 @@ let learned='';
 function recall(){try{const x=localStorage.getItem('shadowing.vocab');if(x){learn(JSON.parse(x).map(([word,reading,m])=>({word,reading,mature:!!m})))}}catch(e){}}
 function learn(all){
   const x=JSON.stringify(all.map(w=>[w.word,w.reading,w.mature?1:0]));if(x===learned)return;learned=x;try{localStorage.setItem('shadowing.vocab',x)}catch(e){}
-  known=new Map();
+  known=new Map();deck=new Map();
+  const own=(w,m)=>deck.set(w,deck.get(w)||m);
   const put=(w,m)=>{for(const [f,end] of forms(w)){if(!f)continue;const o=known.get(f);known.set(f,o?{m:o.m||m,end:o.end===end?end:1}:{m,end})}};
-  for(const w of all)for(const x of spell(w.word))put(x,w.mature);
+  for(const w of all)for(const x of spell(w.word)){put(x,w.mature);own(x,w.mature);if(x.length>2&&x.endsWith('する'))own(x.slice(0,-2),w.mature)}
   /* お祭り is also 祭り, but お前 isn't 前. */
-  for(const w of all)for(const x of spell(w.word))if(/^[おご御][\u3400-\u9fff]/.test(x)&&x!=='お前'&&!known.has(x.slice(1)))put(x.slice(1),w.mature);
+  for(const w of all)for(const x of spell(w.word))if(/^[おご御][\u3400-\u9fff]/.test(x)&&x!=='お前'&&!known.has(x.slice(1))){put(x.slice(1),w.mature);own(x.slice(1),w.mature)}
   /* Subtitles often write わかる for 分かる. Shorter readings fit too many words. */
   for(const w of all)if(KANJI.test(w.word))for(const x of spell(w.reading||''))if(x.length>2&&!PLAIN.test(x)&&!known.has(x))put(x,w.mature);
-  painted.clear();for(const c of feed)paint(c.el.querySelector('.ja'),c.l.ja);
-  if(panel==='lines')drawList();if(film)paint($('subJa'),$('subJa').textContent);
+  repaint();
+}
+function repaint(){
+  painted.clear();waiting=[];for(const c of feed)paint(c.el.querySelector('.ja'),c.l.ja);
+  if(panel==='lines')drawList();if(film){paint($('subJa'),$('subJa').textContent);cutAhead()}
 }
 /* The longest deck word that starts at i, as [end, mature], or null. */
 function wordAt(t,i,edge){
@@ -199,10 +205,12 @@ function colors(t){
   if(painted.has(t))return painted.get(t);
   const edge=new Set([...starts(t),t.length]),out=[];
   for(let i=1;i<t.length;i++)if(KANJI.test(t[i])&&!KANJI.test(t[i-1]))edge.add(i);
+  const cut=cuts.get(t);
   for(let i=0;i<t.length;){
+    const d=cut?.get(i);if(d){out.push([t.slice(i,d.e),rank(t.slice(i,d.e),d,i,edge)]);i=d.e;continue}
     let w=wordAt(t,i,edge);if(!w&&/[おご御]/.test(t[i])&&i+1<t.length)w=wordAt(t,i+1,edge);
     if(w){out.push([t.slice(i,w[0]),w[1]?'w-mature':'w-deck']);i=w[0];continue}
-    let e=i+1;if(/[おご御]/.test(t[i])&&KANJI.test(t[e]))e++;while(!edge.has(e))e++;
+    let e=i+1;if(/[おご御]/.test(t[i])&&KANJI.test(t[e]))e++;while(!edge.has(e)&&!cut?.has(e))e++;
     const x=t.slice(i,e),last=out.at(-1),kana=KANA.test(x),no=JA.test(x)&&!(kana&&(x.length===1||PLAIN.test(x)));
     /* The splitter cuts 終わっ in two, but 俺 and あいつ are two words. */
     if(no&&kana&&x.length<3&&last?.[1]==='w-new'&&KANJI.test(last[0].at(-1)))last[0]+=x;else out.push([x,no?'w-new':'']);
@@ -211,7 +219,82 @@ function colors(t){
   painted.set(t,out);return out;
 }
 function paint(el,t){
+  shown.set(el,t);draw(el,t);
+  if(known&&JA.test(t)&&!cuts.has(t)&&wordDicts().length){el.id==='subJa'?waiting.unshift([t,el]):waiting.push([t,el]);cutAll()}
+}
+function draw(el,t){
   if(known&&t)el.replaceChildren(...colors(t).map(([x,c])=>c?h('span',c,x):x));else el.textContent=t;
+}
+/* The color of a word from the dictionaries. d.words are the entries it can be, as {w: word, r: reading, own: written as in the text}. */
+function rank(x,d,i,edge){
+  const kana=KANA.test(x);if(kana&&x.length===1)return'';
+  let plain=kana;if(kana)for(let a=i,b=i+1;a<d.e;b++)if(b>=d.e||edge.has(b)){const y=x.slice(a-i,b-i);if(y.length>1&&!PLAIN.test(y))plain=false;a=b}
+  plain||=kana&&PLAIN.test(x);let hit=null;
+  for(const {w,r,own} of d.words){
+    /* Short readings fit too many words. Dictionaries also list 自分で and それは, which are known when 自分 and それ are. */
+    if(!own&&(plain||r.length<3))continue;
+    const m=deck.get(w)??(r.length>2&&!plain?deck.get(r):undefined)??(/^[おご御][\u3400-\u9fff]/.test(w)&&w!=='お前'?deck.get(w.slice(1)):undefined)??(/[\u3400-\u9fff]{2}[にでとはも]$|^[こそあど][れこ][はも]$/.test(w)?deck.get(w.slice(0,-1)):undefined);
+    if(m!==undefined)hit=hit||m;
+  }
+  return hit!==null?(hit?'w-mature':'w-deck'):plain?'':'w-new';
+}
+
+/* ---- words from the dictionaries ---- */
+/* cuts holds, for each text, a map from where a word starts to {e: its end, words}. entries keeps what was read from the database.
+   waiting are the [text, element] still to do, and ahead the coming subtitles of the open video. */
+const cuts=new Map(),entries=new Map(),shown=new WeakMap();
+let waiting=[],ahead=[],cutting=false,cutBy='';
+/* A dictionary of names has a name for nearly every sound. */
+const wordDicts=()=>dicts.filter(d=>d.ready&&d.words&&!/jmnedict|\bnames?\b/i.test(d.title));
+function cutAhead(){ahead=known&&film&&wordDicts().length?film.cues.map(l=>l.x??l.ja):[];cutAll()}
+async function cutAll(){
+  if(cutting)return;cutting=true;
+  try{
+    while(waiting.length||ahead.length){
+      const [t,el]=waiting.shift()||[ahead.shift()],by=cutBy;if(!t)continue;
+      if(!cuts.has(t)){const c=await cutUp(t);if(by!==cutBy)continue;cuts.set(t,c);painted.delete(t)}
+      if(el&&shown.get(el)===t)draw(el,t);
+    }
+  }catch(e){waiting=[];ahead=[]}finally{cutting=false}
+}
+async function cutUp(t){
+  const edge=new Set([...starts(t),t.length]),out=new Map();
+  for(let i=0;i<t.length;){
+    const d=JA.test(t[i])?await entryAt(t,i,edge):null;if(d){out.set(i,d);i=d.e;continue}
+    /* Nothing starts here, so go on at the next word. */
+    i++;while(i<t.length&&!edge.has(i)&&!(KANJI.test(t[i])&&!KANJI.test(t[i-1])))i++;
+  }
+  return out;
+}
+/* The longest dictionary word that starts at i, conjugated or not. */
+async function entryAt(t,i,edge){
+  const text=t.slice(i,i+16).split(/[\n\s。、！？!?「」『』（）()…・]/)[0],want=new Map();
+  for(let n=text.length;n;n--){
+    const x=text.slice(0,n);for(const y of new Set([x,hira(x)]))for(const [w,kinds,steps] of uninflect(y)){if(!want.has(w))want.set(w,[]);want.get(w).push({n,kinds,steps})}
+  }
+  const need=[...want.keys()].filter(w=>!entries.has(w));
+  if(need.length){
+    if(entries.size>60000)entries.clear();const by=cutBy,use=new Set(wordDicts().map(d=>d.id)),rows=await rowsOf(need);if(by!==cutBy)return null;
+    for(const [w,L] of rows)entries.set(w,L.filter(r=>!r.m&&use.has(r.d)).map(r=>{const v=JSON.parse(r.v);return{w:v[0],r:v[1]||v[0],kinds:(v[3]||'').split(' ').filter(Boolean),links:(v[5]||[]).filter(Array.isArray).map(g=>g[0])}}));
+  }
+  let first=i+1;while(!edge.has(first))first++;
+  const fits=(n,steps,own)=>{
+    const x=text.slice(0,n),e=i+n;
+    if(KANJI.test(x))return edge.has(e)||!(KANJI.test(x.at(-1))&&TAILED.test(t.slice(e)));
+    if(x.endsWith('を')||(!edge.has(e)&&!(n>3&&(own||steps))&&!(n>2&&steps&&first>i+1)))return false;
+    /* A word that only sounds the same can't begin with a particle, as 賭した in 〜とした, or be made of several words. */
+    return own||!KANA.test(x)||first>=e||(steps>0&&first>i+1);
+  };
+  let e=0,words=[];
+  for(const [w,uses] of want)for(const o of entries.get(w)||[])for(const u of uses){
+    if(i+u.n<e||(u.kinds&&!o.kinds.some(k=>u.kinds.some(x=>k.startsWith(x))))||!fits(u.n,u.steps,o.w===w))continue;
+    if(i+u.n>e){e=i+u.n;words=[]}
+    /* Some entries only name the word they are a form of. */
+    for(const x of [o.w,...o.links])if(!words.some(y=>y.w===x&&y.r===o.r))words.push({w:x,r:o.r,own:o.w===w});
+  }
+  /* 行って is far more often 行く than 行う. */
+  if(words.some(x=>x.w==='行く'))words=words.filter(x=>x.w!=='行う');
+  return e?{e,words}:null;
 }
 
 /* ---- dictionary ---- */
@@ -232,6 +315,7 @@ async function inDicts(store,work){
 async function loadDicts(){
   try{dicts=await got((await openDicts()).transaction('dicts').objectStore('dicts').getAll())}catch(e){dicts=[]}
   $('app').classList.toggle('dict',dicts.some(d=>d.ready));if(panel==='set')drawDicts();
+  const by=wordDicts().map(d=>d.id).join();if(by!==cutBy){cutBy=by;cuts.clear();entries.clear();if(known)repaint()}
 }
 async function dropDict(id){await inDicts('rows',s=>s.delete(IDBKeyRange.bound(id*1e7,id*1e7+1e7,false,true)));await inDicts('dicts',s=>s.delete(id))}
 async function addDict(f,say){
@@ -547,7 +631,7 @@ function drawList(){
   for(const l of vis()){
     const li=h('li',feed[at]?.l===l?'cur':''),b=h('button'),u=img(l),d=dueIn(l);let pic=h('span','no');
     if(u){pic=h('img');pic.loading='lazy';pic.alt='';pic.src=u}
-    const t=h('span','t');t.lang='ja';paint(t,l.ja);t.append(h('small','','Line '+l.n+' · '+fmt(l.s)));
+    const t=h('span','t'),ja=h('span');t.lang='ja';paint(ja,l.ja);t.append(ja,h('small','','Line '+l.n+' · '+fmt(l.s)));
     b.append(pic,t,h('span','bx'+(d===0?' due':''),d==null?'New':d===0?'Box '+boxOf(l)[0]+' · due':'Box '+boxOf(l)[0]));
     b.onclick=()=>{S.tab='ep';S.pos[S.set]=l.n;persist();buildFeed();openPanel('')};li.append(b);ul.append(li);
   }
@@ -887,7 +971,7 @@ async function play(c){
   }
   c.msg.textContent='';c.name.textContent=$('filmName').textContent=nameOf(video);
   const p=$('player');c.el.append(p);c.el.classList.add('live');p.hidden=false;p.className=file?'':'yt';v.hidden=!file;$('stage').style.aspectRatio='';
-  const f=film={t:null,id:got?id:null,cues:own?lines():cap.ja};subs();
+  const f=film={t:null,id:got?id:null,cues:own?lines():cap.ja};subs();cutAhead();
   if(file){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
