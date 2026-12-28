@@ -20,6 +20,9 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from server import updates  # noqa: E402
+
 PAGES = ["index.html", "style.css", "app.js"]
 TOOLS = Path(os.environ.get("LOCALAPPDATA", "")) / "Android"
 JDK = Path(os.environ.get("JAVA_HOME") or TOOLS / "jdk-17") / "bin"
@@ -94,6 +97,7 @@ def main():
             (temp / folder).mkdir()
         for page in PAGES:
             shutil.copy(HERE.parent / page, temp / "assets")
+        (temp / "assets" / "updates.js").write_bytes(updates())
         shutil.copytree(HERE.parent / "builtin", temp / "assets" / "builtin")
         jars, resources = [], [temp / "res.zip"]
         run(BUILD / "aapt2", "compile", "--dir", HERE / "res", "-o", temp / "res.zip")

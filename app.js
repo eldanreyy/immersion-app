@@ -531,7 +531,7 @@ function openPanel(p,fromBack){
   closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('wide',p==='watch');$('feed').inert=$('tabs').inert=!!p;
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===p));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showLib();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
@@ -1175,6 +1175,18 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(droid){stop();stopRec();pauseWatch()}}
   else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
 });
+
+/* ---- updates ---- */
+/* updates.js holds the git commits: server.py makes it from the git history, and android/build.py puts it in the app. */
+function drawUpdates(){
+  const box=$('updates'),L=window.UPDATES||[];box.textContent='';let day='';
+  if(!L.length)box.append(h('p','soft',srv?'No updates were found. The list comes from the app\'s git history.':'Open the app with start.bat to see the updates.'));
+  for(const u of L){
+    const d=new Date(u.date).toLocaleDateString('en',{day:'numeric',month:'long',year:'numeric'});if(d!==day)box.append(h('h2','',day=d));
+    const e=h('section','update');e.append(h('b','',u.title));if(u.text)e.append(h('p','soft',u.text));box.append(e);
+  }
+}
+$('updBtn').onclick=()=>{openPanel('updates');$('p-updates').scrollTop=0};$('updBack').onclick=()=>openPanel('set');
 
 /* ---- keys ---- */
 addEventListener('keydown',e=>{

@@ -147,7 +147,15 @@
       <p class="soft" id="ytdlpMsg" role="status"></p>
       <button class="chip" id="ytdlpBtn">Update yt-dlp</button>
     </div>
+    <h2>Updates</h2>
+    <button class="chip" id="updBtn">See what was added</button>
     <button id="delSetBtn" hidden>Remove this video</button>
+  </section>
+
+  <section class="panel" id="p-updates" hidden aria-label="Updates">
+    <button class="chip" id="updBack">← Back</button>
+    <h1>Updates</h1>
+    <div id="updates"></div>
   </section>
 
   <dialog id="dict" aria-label="Dictionary"><div class="sheet">
@@ -166,6 +174,7 @@
 </div>
 
 <script src="builtin/hikaru1/lines.js"></script>
+<script src="updates.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

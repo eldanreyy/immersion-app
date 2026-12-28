@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -62,6 +63,22 @@ LIVE_RELOAD = b"""<script>
 # What YouTube's own Android app sends. Newer versions may be needed one day.
 YOUTUBE_APP = {"clientName": "ANDROID", "clientVersion": "20.10.38", "hl": "en"}
 CAPTIONS = "https://www.youtube.com/api/timedtext?"
+
+
+def updates():
+    """updates.js, for the Updates page: every git commit, newest first. android/build.py uses this too."""
+    try:
+        log = subprocess.run(["git", "log", "-z", "--format=%aI%x1f%s%x1f%b"], cwd=HERE, capture_output=True, timeout=10,
+                             check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        log = ""
+    commits = []
+    for entry in filter(None, log.split("\0")):
+        date, title, text = entry.split("\x1f", 2)
+        text = re.sub(r"(?mi)^(co-authored-by|signed-off-by):.*$", "", text).strip()
+        text = re.sub(r"(?<!\n)\n(?![\n*-])", " ", text)  # commit messages are wrapped by hand
+        commits.append({"date": date, "title": title, "text": text})
+    return ("window.UPDATES=" + json.dumps(commits, ensure_ascii=False) + ";\n").encode("utf-8")
 
 
 class Problem(Exception):
@@ -324,6 +341,8 @@ class Handler(BaseHTTPRequestHandler):
             if name == "index.html":
                 body = body.replace(b"</body>", LIVE_RELOAD + b"</body>", 1)
             return self.reply(200, body, kind)
+        if path == "/updates.js":
+            return self.reply(200, updates(), "text/javascript; charset=utf-8")
         if path == "/api/sets":
             with LOCK:
                 return self.reply(200, self.library.everything())

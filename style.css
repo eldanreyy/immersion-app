@@ -171,7 +171,8 @@ a{color:#9fb0ff}
 .def [data-class=extra-box]{margin:6px 0;padding:4px 10px;border-left:3px solid var(--line);font-size:14px}
 .def [data-class=extra-label],.def [data-content=reference-label]{margin-right:6px;color:var(--soft);font-size:12px}
 .def [data-content=example-keyword]{color:#a3c9ff}.def [data-content=attribution-footnote]{display:none}
-#delSetBtn{margin-top:26px;color:#ff8d7a}
+.update{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.update p{margin:4px 0 0;white-space:pre-line}
+#delSetBtn{display:block;margin-top:26px;color:#ff8d7a}
 #toast{position:absolute;left:12px;right:12px;top:54px;display:flex;align-items:center;gap:12px;padding:4px 14px;min-height:46px;border-radius:10px;background:#26262ff5;font-size:14px;opacity:0;visibility:hidden;transition:opacity .15s;z-index:5}
 #toast.on{opacity:1;visibility:visible}
 #toast span{flex:1}#toast button{min-height:44px;padding:0 6px;font-weight:700;color:#ff8d7a}
