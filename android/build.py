@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from server import updates  # noqa: E402
+from server import commits, updates  # noqa: E402
 
 PAGES = ["index.html", "style.css", "app.js"]
 TOOLS = Path(os.environ.get("LOCALAPPDATA", "")) / "Android"
@@ -118,7 +118,7 @@ def main():
                 shutil.copy(program, temp / "native")
         run(BUILD / "aapt2", "link", "-I", PLATFORM, "--manifest", HERE / "AndroidManifest.xml",
             "-A", temp / "assets", "-o", temp / "raw.apk", "--min-sdk-version", "29", "--target-sdk-version", "34",
-            "--version-code", int(time.time() // 60), "--version-name", time.strftime("%Y.%m.%d"),
+            "--version-code", int(time.time() // 60), "--version-name", next((c["version"] for c in commits()), time.strftime("%Y.%m.%d")),
             "--java", temp / "gen", "--extra-packages", "com.yausername.youtubedl_android",
             *(["--debug-mode"] if args.debug else []), *resources)
         run(JDK / "javac", "-encoding", "UTF-8", "-source", "11", "-target", "11", "-Xlint:-options",

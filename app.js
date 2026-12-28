@@ -1242,7 +1242,7 @@ function drawUpdates(){
   if(!L.length)box.append(h('p','soft',srv?'No updates were found. The list comes from the app\'s git history.':'Open the app with start.bat to see the updates.'));
   for(const u of L){
     const d=new Date(u.date).toLocaleDateString('en',{day:'numeric',month:'long',year:'numeric'});if(d!==day)box.append(h('h2','',day=d));
-    const e=h('section','update');e.append(h('b','',u.title));if(u.text)e.append(h('p','soft',u.text));box.append(e);
+    const e=h('section','update');e.append(h('b','',u.title));if(u.version)e.append(h('small','soft',' Version '+u.version));if(u.text)e.append(h('p','soft',u.text));box.append(e);
   }
 }
 $('updBtn').onclick=()=>{openPanel('updates');$('p-updates').scrollTop=0};$('updBack').onclick=()=>openPanel('set');

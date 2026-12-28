@@ -65,20 +65,26 @@ YOUTUBE_APP = {"clientName": "ANDROID", "clientVersion": "20.10.38", "hl": "en"}
 CAPTIONS = "https://www.youtube.com/api/timedtext?"
 
 
-def updates():
-    """updates.js, for the Updates page: every git commit, newest first. android/build.py uses this too."""
+def commits():
+    """Every git commit, newest first. Each one is a version, numbered by itself: 1.1 is the first commit. android/build.py uses this too."""
     try:
         log = subprocess.run(["git", "log", "-z", "--format=%aI%x1f%s%x1f%b"], cwd=HERE, capture_output=True, timeout=10,
                              check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         log = ""
-    commits = []
-    for entry in filter(None, log.split("\0")):
+    found = []
+    entries = [e for e in log.split("\0") if e]
+    for i, entry in enumerate(entries):
         date, title, text = entry.split("\x1f", 2)
         text = re.sub(r"(?mi)^(co-authored-by|signed-off-by):.*$", "", text).strip()
         text = re.sub(r"(?<!\n)\n(?![\n*-])", " ", text)  # commit messages are wrapped by hand
-        commits.append({"date": date, "title": title, "text": text})
-    return ("window.UPDATES=" + json.dumps(commits, ensure_ascii=False) + ";\n").encode("utf-8")
+        found.append({"version": f"1.{len(entries) - i}", "date": date, "title": title, "text": text})
+    return found
+
+
+def updates():
+    """updates.js, for the Updates page."""
+    return ("window.UPDATES=" + json.dumps(commits(), ensure_ascii=False) + ";\n").encode("utf-8")
 
 
 class Problem(Exception):
