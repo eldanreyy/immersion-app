@@ -5,7 +5,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -67,7 +66,6 @@ final class LocalServer {
         PAGES.put("style.css", "text/css; charset=utf-8");
         PAGES.put("app.js", "text/javascript; charset=utf-8");
         PAGES.put("updates.js", "text/javascript; charset=utf-8"); // made by build.py
-        PAGES.put("builtin/hikaru1/lines.js", "text/javascript; charset=utf-8");
         String[] types = {
             "mp3", "audio/mpeg", "m4a", "audio/mp4", "aac", "audio/aac", "wav", "audio/wav",
             "ogg", "audio/ogg", "oga", "audio/ogg", "opus", "audio/ogg", "flac", "audio/flac",
@@ -307,10 +305,6 @@ final class LocalServer {
             sendMedia(q, new File(new File(root.getParentFile(), "clips"), p[1]));
             return;
         }
-        if (p.length == 3 && p[0].equals("builtin")) {
-            sendBuiltin(q, "builtin/" + checkId(p[1]) + "/" + safeName(p[2]));
-            return;
-        }
         if (p.length != 4 || !p[0].equals("media") || !(p[2].equals("episode") || p[2].equals("clips"))) throw new Problem(404, "Not found.");
         sendMedia(q, new File(new File(new File(root, checkId(p[1])), p[2]), safeName(p[3])));
     }
@@ -361,17 +355,6 @@ final class LocalServer {
         JSONObject about = x.optJSONObject("videoDetails");
         if (about == null) about = new JSONObject();
         return new JSONObject().put("title", about.optString("title")).put("length", about.optInt("lengthSeconds")).put("tracks", tracks);
-    }
-
-    /** Audio and pictures that come with the app. They are small, so they are sent from memory. */
-    private void sendBuiltin(Request q, String path) throws IOException, Problem {
-        byte[] all;
-        try (InputStream in = pages.open(path)) { all = readAll(in); }
-        catch (FileNotFoundException e) { throw new Problem(404, "Not found."); }
-        long[] part = range(q, all.length);
-        mediaHead(q, path, part, all.length);
-        q.out.write(all, (int) part[0], (int) (part[1] - part[0] + 1));
-        q.out.flush();
     }
 
     /** The first and last byte asked for, then 1 if the request named a range. */

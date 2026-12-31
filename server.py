@@ -33,7 +33,6 @@ PAGES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/builtin/hikaru1/lines.js": ("builtin/hikaru1/lines.js", "text/javascript; charset=utf-8"),
 }
 MEDIA_TYPES = {
     ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
@@ -195,8 +194,8 @@ class Library:
         if audio and audio["kind"] == "ep":
             files = [self.root / set_id / "episode" / audio["name"]]
         elif audio:
-            wanted = info["set"] and {l.get(k) for l in info["set"]["lines"] for k in ("a", "img")}
-            files = [self.root / set_id / "clips" / n for n in audio["clips"] if not wanted or n in wanted]
+            wanted = {l.get(k) for l in info["set"]["lines"] for k in ("a", "img")}
+            files = [self.root / set_id / "clips" / n for n in audio["clips"] if n in wanted]
         info["audio"] = {"kind": audio["kind"], "video": audio.get("video", False)} if files else None
         self.phone.mkdir(parents=True, exist_ok=True)
         size = sum(f.stat().st_size for f in files)
@@ -354,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.library.everything())
         if path == "/api/changed":
             stamp = lambda n: (HERE / n).stat().st_mtime_ns
-            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}-{stamp('builtin/hikaru1/lines.js')}", "css": str(stamp("style.css"))})
+            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}", "css": str(stamp("style.css"))})
         parts, query = self.parts()
         if len(parts) == 3 and parts[:2] == ["api", "youtube"]:
             return self.reply(200, youtube_tracks(check_id(parts[2])))
@@ -365,8 +364,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, ask_youtube(url))
         if len(parts) == 4 and parts[0] == "media" and parts[2] in ("episode", "clips"):
             return self.send_media(self.library.root / check_id(parts[1]) / parts[2] / safe_name(parts[3]))
-        if len(parts) == 3 and parts[0] == "builtin":
-            return self.send_media(HERE / "builtin" / check_id(parts[1]) / safe_name(parts[2]))
         raise Problem(404, "Not found.")
 
     def send_media(self, path):
@@ -476,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(info, dict) or info.get("id") != set_id or not isinstance(info.get("name"), str):
             raise Problem(400, "That set isn't in the right format.")
         info = {"id": set_id, "name": info["name"], "yt": str(info.get("yt") or ""),
-                "set": check_set(info["set"], set_id) if info.get("set") else None}
+                "set": check_set(info.get("set"), set_id)}
         return self.library.pack(set_id, info)
 
     def save_episode(self, folder, name, video):

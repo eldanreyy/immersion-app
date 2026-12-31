@@ -1,9 +1,8 @@
 {
 const $=i=>document.getElementById(i);
-const BUILT=window.BUILTIN;
 const LS='shadowing.v1';
-let S={v:2,set:BUILT.id,pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{},lib:null};
-let sets={[BUILT.id]:BUILT};
+let S={v:2,set:'',pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{},lib:null};
+let sets={};
 let customIds=[];
 try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){if(x.S&&!x.S.box)delete x.S.rep;if(x.S&&x.S.v!==2)delete x.S.auto;Object.assign(S,x.S||{},{v:2});for(const s of (x.custom||[])){sets[s.id]=s;customIds.push(s.id)}}}catch(e){}
 const savedAt=S.at||0;
@@ -26,7 +25,8 @@ async function api(method,path,body){
 }
 const why=e=>e instanceof TypeError?droid?'Close the app, then open it and try again.':'The app\'s server isn\'t running. Open start.bat, then try again.':e.message;
 
-const cur=()=>sets[S.set]||BUILT;
+/* S.set is '' while there are no videos. */
+const NONE={id:'',name:'',lines:[]},cur=()=>sets[S.set]||NONE,firstSet=()=>customIds[0]||'';
 const lines=()=>cur().lines;
 const visible=l=>S.filter==='all'||l.r==='Good'||(S.filter==='gf'&&l.r==='Fragment');
 const vis=()=>lines().filter(visible);
@@ -539,9 +539,7 @@ function rendered(c){
 
 /* ---- feed ---- */
 let feed=[],at=0,builtDay=today();
-const img=l=>audio.kind==='clips'&&l.img?audio.clips.get(l.img):l.img?null:S.set===BUILT.id&&hasBuilt?builtUrl(l.a.replace(/\.\w+$/,'.jpg')):null;
-const builtUrl=n=>'builtin/'+BUILT.id+'/'+encodeURIComponent(n);
-let hasBuilt=false;
+const img=l=>audio.kind==='clips'&&l.img?audio.clips.get(l.img):null;
 function buildFeed(){
   stop();builtDay=today();const V=vis();
   if(S.tab==='you')feed=[...dueLines().sort((a,b)=>boxOf(a)[0]-boxOf(b)[0]||a.n-b.n),...V.filter(l=>!boxOf(l))].map(l=>({l}));
@@ -553,6 +551,7 @@ function buildFeed(){
 }
 function endCard(){
   const e=h('section','card end'),V=vis(),later=V.filter(l=>dueIn(l)>0),L=lines();
+  if(!sets[S.set]){const b=h('button','main','Add a video');b.onclick=()=>openPanel('add');e.append(h('h2','','No videos yet'),h('p','','Add a script and its audio to start practicing.'),b);return e}
   if(!L.length)e.append(h('h2','','This video has no lines'));
   else if(S.tab==='you'){e.append(h('h2','','All caught up'),h('p','',later.length?'The next review is '+inDays(Math.min(...later.map(dueIn)))+'.':'You\'ve reached the end of today\'s lines.'))}
   else e.append(h('h2','','That\'s the whole video'));
@@ -640,8 +639,8 @@ function drawList(){
 $('reviewBtn').onclick=()=>{S.tab='you';persist();buildFeed();openPanel('')};
 function drawSet(){
   const sel=$('setSel');sel.textContent='';
-  for(const id of [BUILT.id,...customIds]){const o=h('option','',sets[id].name);o.value=id;sel.append(o)}
-  sel.value=S.set;$('delSetBtn').hidden=S.set===BUILT.id;$('delSetBtn').dataset.sure='';$('delSetBtn').textContent='Remove this video';
+  for(const id of customIds){const o=h('option','',sets[id].name);o.value=id;sel.append(o)}
+  sel.value=S.set;$('setBox').hidden=$('phoneBtn').hidden=$('delSetBtn').hidden=!sets[S.set];$('delSetBtn').dataset.sure='';$('delSetBtn').textContent='Remove this video';
   $('clipEx').textContent=lines()[0]?.a||'….mp3';$('ytUrl').value=S.yt[S.set]||'';drawChips();showSrc();drawYt();
 }
 function drawChips(){
@@ -659,14 +658,14 @@ $('setSel').onchange=e=>{const v=e.target.value;clearAudio();S.set=v;persist();b
 
 /* ---- audio ---- */
 function showSrc(){
-  $('srcState').textContent=audio.kind==='ep'?'The episode file is loaded.':audio.kind==='clips'?(audio.built?'The audio comes with the app.':many(lines().filter(l=>audio.clips.has(l.a)).length,'line')+' of '+lines().length+' have audio.'):'This video has no audio yet. Add it below.';
+  $('srcState').textContent=audio.kind==='ep'?'The episode file is loaded.':audio.kind==='clips'?many(lines().filter(l=>audio.clips.has(l.a)).length,'line')+' of '+lines().length+' have audio.':'This video has no audio yet. Add it below.';
   $('srcBox').open=!audio.kind;
 }
 function setEp(file){useEp(URL.createObjectURL(file),/^video/.test(file.type))}
 function useEp(url,video){
   const v=$('vid');if(v.src)URL.revokeObjectURL(v.src);
   v.src=url;$('app').classList.toggle('video',video);
-  audio.kind='ep';audio.el=v;audio.clips=null;audio.built=false;showSrc();refresh();
+  audio.kind='ep';audio.el=v;audio.clips=null;showSrc();refresh();
   if(listOpen())drawLib();
 }
 function setClips(files){
@@ -677,14 +676,14 @@ function setClips(files){
   const u=new Map();for(const l of L)for(const n of [l.a,l.img])if(n&&m.has(n))u.set(n,URL.createObjectURL(m.get(n)));
   useClips(u);status(hit+' of '+L.length+' lines have audio.');return true;
 }
-function useClips(u,built){
-  audio.kind='clips';audio.clips=u;audio.built=!!built;audio.el=new Audio();$('app').classList.remove('video');
+function useClips(u){
+  audio.kind='clips';audio.clips=u;audio.el=new Audio();$('app').classList.remove('video');
   showSrc();refresh();
 }
 function clearAudio(){
   stop();const v=$('vid');if(v.src){URL.revokeObjectURL(v.src);v.removeAttribute('src');v.load()}$('app').classList.remove('video');
   if(audio.kind==='clips'){audio.el.removeAttribute('src');audio.el.load()}
-  audio.kind=null;audio.el=null;audio.clips=null;audio.built=false;
+  audio.kind=null;audio.el=null;audio.clips=null;
 }
 async function upload(id,files,path){
   uploads++;let n=0,err=null;
@@ -846,7 +845,7 @@ function drawLib(){
 /* The list, in place of whatever was playing. */
 function showLib(){
   closeWatch();reel=[];rat=-1;$('reel').textContent='';$('reel').hidden=true;$('library').hidden=false;$('library').scrollTop=0;$('app').classList.add('list');
-  $('filmMsg').textContent='';$('backBtn').hidden=!reelVideos().length;fit();drawLib();lookAll();openDl().then(()=>{if(listOpen())$('backBtn').hidden=!reelVideos().length});
+  $('filmMsg').textContent='';$('filmBox').hidden=!sets[S.set];$('backBtn').hidden=!reelVideos().length;fit();drawLib();lookAll();openDl().then(()=>{if(listOpen())$('backBtn').hidden=!reelVideos().length});
 }
 /* The videos to swipe through. Ones known not to play are only in the list. */
 let reel=[],rat=-1;
@@ -1151,7 +1150,7 @@ $('importBtn').onclick=async()=>{
   const L=parseTsv($('newTsv').value),msg=$('importMsg'),m=matchAudio(L);
   if(!L.length){msg.textContent='Choose the script first.';return}
   if(m.none){msg.textContent=m.extra?'None of the clips match this script. Choose the ones exported with it.':'Choose the audio too, so it stays together with the script.';return}
-  const name=$('newName').value.trim()||('Video '+(customIds.length+2));
+  const name=$('newName').value.trim()||('Video '+(customIds.length+1));
   $('importBtn').disabled=true;msg.textContent='';
   const id='s'+stamp();sets[id]={id,name,lines:L};customIds.push(id);
   clearAudio();S.set=id;S.tab='you';persist();saveSetDb(sets[id]);buildFeed();
@@ -1163,13 +1162,13 @@ $('importBtn').onclick=async()=>{
 };
 async function saveSet(id){await api('PUT','/'+id,JSON.stringify(sets[id]));saved.add(id);persist()}
 $('delSetBtn').onclick=async()=>{
-  const id=S.set;if(id===BUILT.id)return;
+  const id=S.set;if(!sets[id])return;
   if($('delSetBtn').dataset.sure!=='1'){$('delSetBtn').dataset.sure='1';$('delSetBtn').textContent='Tap again to remove "'+sets[id].name+'"';return}
   if(uploads){status('Wait until the audio is saved, then remove the video.');return}
   clearAudio();
   if(srv)try{await api('DELETE','/'+id);saved.delete(id);delete media[id]}
   catch(e){status('The video wasn\'t removed. '+why(e));loadStored();return}
-  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];delete S.watch[id];S.set=BUILT.id;persist();
+  customIds=customIds.filter(x=>x!==id);delete sets[id];delete S.box[id];delete S.watch[id];S.set=firstSet();persist();
   if(db&&uid)db.doc('data/users/'+uid+'/set_'+id).delete().catch(()=>{});
   buildFeed();drawSet();loadStored();
 };
@@ -1194,7 +1193,6 @@ async function loadStored(){
     const cl=await idbGet('clips:'+want);if(want!==S.set)return;
     if(cl?.fs?.length){setClips(cl.fs);return}
   }
-  if(want===BUILT.id&&hasBuilt)useClips(new Map(BUILT.lines.map(l=>[l.a,new URL(builtUrl(l.a),location.href).href])),true);
 }
 /* ---- to the phone ---- */
 /* The PC packs a video into one .zip in OneDrive: info.json {id, name, yt, set, audio} and its files. The phone adds it under "+".
@@ -1205,7 +1203,7 @@ let packT={},phoneAt='';
 async function pack(id){
   if(!phoneAt||!sets[id])return;clearTimeout(packT[id]);
   try{
-    const r=await fetch('api/phone/'+id,{method:'PUT',body:JSON.stringify({id,name:sets[id].name,yt:S.yt[id]||'',set:id===BUILT.id?null:sets[id]})}),x=await r.json();
+    const r=await fetch('api/phone/'+id,{method:'PUT',body:JSON.stringify({id,name:sets[id].name,yt:S.yt[id]||'',set:sets[id]})}),x=await r.json();
     if(!r.ok)throw new Error(x.error);status('Ready for your phone: '+x.file+' ('+Math.max(1,Math.round(x.size/1e6))+' MB).');
   }catch(e){status('The file for your phone wasn\'t saved. '+why(e))}
 }
@@ -1239,12 +1237,12 @@ async function unzip(f){
   for(const e of dir)all.set(e.name,await zipPart(f,e));return all;
 }
 async function unpack(f){
-  const z=await unzip(f),x=JSON.parse(await z.get('info.json').text()),id=x.id,own=id===BUILT.id;
-  if(!/^[\w-]{1,64}$/.test(id)||(!own&&!(x.set?.id===id&&x.set.lines?.length)))throw new Error('That .zip isn\'t from this app.');
+  const z=await unzip(f),x=JSON.parse(await z.get('info.json').text()),id=x.id;
+  if(!/^[\w-]{1,64}$/.test(id)||x.set?.id!==id||!x.set.lines?.length)throw new Error('That .zip isn\'t from this app.');
   const files=[...z].filter(([n])=>n!=='info.json').map(([n,b])=>new File([b],n,{type:x.audio?.kind==='ep'?(x.audio.video?'video/':'audio/')+'mp4':''}));
-  if(!own){if(srv)await api('PUT','/'+id,JSON.stringify(x.set));if(!sets[id])customIds.push(id);sets[id]=x.set;if(srv)saved.add(id)}
+  if(srv)await api('PUT','/'+id,JSON.stringify(x.set));if(!sets[id])customIds.push(id);sets[id]=x.set;if(srv)saved.add(id);
   if(x.yt)S.yt[id]=x.yt;clearAudio();S.set=id;S.tab='you';persist();buildFeed();
-  if(!files.length){loadStored();status(own&&x.yt?'The YouTube link was added.':'Added.');return}
+  if(!files.length){loadStored();status('Added.');return}
   const ep=x.audio.kind==='ep';if(ep)setEp(files[0]);else setClips(files);
   await(ep?keepEp(id,files[0]):keepClips(id,files));
 }
@@ -1310,9 +1308,6 @@ $('ytdlpBtn').onclick=async()=>{
   b.disabled=false;
 };
 
-/* The built-in audio is missing where only the page itself was copied, such as in a Claude artifact. */
-const findBuilt=()=>new Promise(r=>{const i=new Image();i.onload=()=>r(true);i.onerror=()=>r(false);i.src=builtUrl(BUILT.lines[0].a.replace(/\.\w+$/,'.jpg'))});
-
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(droid){stop();stopRec();pauseWatch()}}
@@ -1353,15 +1348,15 @@ async function connectServer(){
   if(x?.app!=='shadowing')return;
   srv=true;Object.assign(media,x.audio);phoneAt=x.phone||'';
   $('phoneBox').hidden=!phoneAt;$('phoneNote').textContent='The app saves each video you add as one file in '+phoneAt+'. On the phone, tap + and pick that file. For the picture in Watch, use a YouTube link: it keeps the file small.';
-  for(const s of x.sets){if(s.id===BUILT.id)continue;if(!sets[s.id])customIds.push(s.id);sets[s.id]=s;saved.add(s.id)}
+  for(const s of x.sets){if(!sets[s.id])customIds.push(s.id);sets[s.id]=s;saved.add(s.id)}
   $('keepNote').textContent=droid?'The app keeps its own copy on this phone, so you only need to pick it once.':'The app saves a copy in its "sets" folder, so you only need to pick it once.';
   for(const id of customIds)if(!saved.has(id))try{await saveSet(id)}catch(e){}
   if(x.unreadable.length)status('These videos could not be read: '+x.unreadable.join(', ')+'. Check set.json in their folders.');
 }
 (async()=>{
-[hasBuilt]=await Promise.all([findBuilt(),connectServer()]);
+await connectServer();
 moveMarks(S.done);delete S.done;
-if(!sets[S.set])S.set=BUILT.id;
+if(!sets[S.set])S.set=firstSet();
 persist();document.querySelector('nav button').setAttribute('aria-pressed',true);
 if(droid)recall();loadDicts();buildFeed();loadStored();if(droid&&srv)loadVocab();
   try{
@@ -1379,8 +1374,8 @@ if(droid)recall();loadDicts();buildFeed();loadStored();if(droid&&srv)loadVocab()
       Object.assign(S.yt,r.yt||{},S.yt);
     }
     for(const id of customIds)if(sets[id])saveSetDb(sets[id]);
-    if(!sets[S.set])S.set=BUILT.id;
-    persist();buildFeed();
+    if(!sets[S.set])S.set=firstSet();
+    persist();buildFeed();if(!audio.el)loadStored();
   }catch(e){}
 })();
 }

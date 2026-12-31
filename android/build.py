@@ -98,7 +98,6 @@ def main():
         for page in PAGES:
             shutil.copy(HERE.parent / page, temp / "assets")
         (temp / "assets" / "updates.js").write_bytes(updates())
-        shutil.copytree(HERE.parent / "builtin", temp / "assets" / "builtin")
         jars, resources = [], [temp / "res.zip"]
         run(BUILD / "aapt2", "compile", "--dir", HERE / "res", "-o", temp / "res.zip")
         for path, checksum in LIBS.items():

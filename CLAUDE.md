@@ -6,7 +6,6 @@ A personal app for practicing spoken Japanese by shadowing. It is a full-screen 
 
 - `index.html`: the page.
 - `style.css`: styling. Always dark, in a phone-width column.
-- `builtin/hikaru1/`: the built-in Hikaru set. `lines.js` holds its script, one subtitle per line; the user wants it in its own file, not in the page. It is JavaScript, not JSON, because `fetch` doesn't work from `file://`. The rest is the audio and picture of every line, named after the line's `a`. They ship inside the Android app. The user wants a script and its audio kept together.
 - `old-design/`: the page before the redesign of 2026-12-27, for reference only.
 - `app.js`: all page logic, inside one `{ }` block so nothing is global. Sections are marked `/* ---- name ---- */`.
 - `server.py`: local server that serves the page, saves uploads and refreshes the page when code changes. Standard library only.
@@ -17,15 +16,15 @@ A personal app for practicing spoken Japanese by shadowing. It is a full-screen 
   - `build.py`: builds `shadowing.apk`. No Gradle: it downloads the libraries in `LIBS` once to `%LOCALAPPDATA%\Android\libs`, checks their SHA-256 and packs them itself. Only for 64-bit ARM phones unless `--abi` says otherwise.
   - `signing.jks`: made by the first build. **Don't delete or replace it:** without it, updates can't install over the app, and uninstalling erases the user's data on the phone.
 - `sets/`: the user's uploads, created on first use. **User data: don't edit or delete it.**
-  - `<id>/set.json`: name and lines. The built-in set (`hikaru1`) appears here only if its audio was replaced.
+  - `<id>/set.json`: name and lines.
   - `<id>/audio.json`: whether the set uses `episode/` or `clips/`.
   - `.trash/`: sets removed in the app.
 
-A line is `{n, ja, r, note, std, en, s, e, a, img}`: number, Japanese, rating (`Good`, `Fragment` or `Skip`), note, standard Japanese, English, start and end in seconds, clip file name, and picture file name (added sets only).
+A line is `{n, ja, r, note, std, en, s, e, a, img}`: number, Japanese, rating (`Good`, `Fragment` or `Skip`), note, standard Japanese, English, start and end in seconds, clip file name, and picture file name.
 
 ## Run
 
-Double-click `start.bat`, or run `python server.py`. It opens http://127.0.0.1:8919/. Saving `style.css` updates the page in place; saving `app.js`, `index.html` or `lines.js` reloads it. Restart the server after changing `server.py`.
+Double-click `start.bat`, or run `python server.py`. It opens http://127.0.0.1:8919/. Saving `style.css` updates the page in place; saving `app.js` or `index.html` reloads it. Restart the server after changing `server.py`.
 
 When testing, keep away from the user's uploads:
 
@@ -58,7 +57,7 @@ Review uses Leitner boxes, not Anki's algorithm; the user asked for this. `S.box
 ## Conventions
 
 - Plain JavaScript with no framework, packages or build step, written compactly, with `$` for `getElementById`. Match the existing style.
-- `S` is the saved state; call `persist()` after changing it. `sets` holds all sets, `audio` is what is loaded now, and `srv` is true when `server.py` is running.
+- `S` is the saved state; call `persist()` after changing it. `sets` holds all sets (there is no built-in one, so it can be empty and `S.set` is then `''`), `audio` is what is loaded now, and `srv` is true when `server.py` is running.
 - Use `textContent` for set and line text.
 
 ## Before adding a feature
