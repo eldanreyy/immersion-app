@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Opening Android's install screen for the app's own updates. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- AnkiDroid: reading and adding cards, and being allowed to see that it is installed. -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
     <queries>
@@ -28,5 +30,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider
+            android:name=".UpdateFile"
+            android:authorities="app.shadowing.update"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

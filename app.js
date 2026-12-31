@@ -1325,6 +1325,9 @@ function drawUpdates(){
   }
 }
 $('updBtn').onclick=()=>{openPanel('updates');$('p-updates').scrollTop=0};$('updBack').onclick=()=>openPanel('set');
+/* Only in the Android app: Updater.java gets the newest release from GitHub and shows its own messages. */
+$('checkBtn').hidden=!droid?.checkUpdate;
+$('checkBtn').onclick=async()=>{try{pass=pass||(await ask('pass')).pass;droid.checkUpdate(pass)}catch(e){status(why(e))}};
 
 /* ---- keys ---- */
 addEventListener('keydown',e=>{

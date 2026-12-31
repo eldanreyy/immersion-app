@@ -13,8 +13,9 @@ A personal app for practicing spoken Japanese by shadowing. It is a full-screen 
 - `android/`: the Android app. It shows the same page, with a Java copy of the server inside it.
   - `src/app/shadowing/LocalServer.java`: the phone's version of `server.py`. `MainActivity.java`: the window, file picker and microphone. `AnkiLink.java`: the connection to the AnkiDroid app, phone only, reached through `/api/anki/…` and not through the `AndroidApp` bridge, which YouTube's player can reach too. `Vocab.java`: finds the word, reading and meaning in a note.
   - `src/app/shadowing/Downloader.java`: runs yt-dlp and ffmpeg from the youtubedl-android library, phone only. Versions and updates go through `/api/ytdlp`; downloads go through the `AndroidApp` bridge, as the user asked. YouTube's player can reach that bridge too, so every call that isn't harmless takes the pass from `/api/pass`. Downloads are in the app's private `videos/<YouTube id>/`: `video.mp4` (480p), `ja.vtt`, `en.vtt` (only ones made by a person) and `info.json`. Clips are cut with ffmpeg, 0.25 s wider on both sides, into the private `clips/` (`.mp4` or `.m4a`, each with a `.json`), and stay when the video is deleted.
+  - `src/app/shadowing/Updater.java`: updates the app from GitHub Releases, phone only: looks at the start (at most every six hours) and from Video > Check for updates, asks, downloads with DownloadManager and opens Android's install screen. It only touches its own `updates` folder, never the app's data or AnkiDroid. `UpdateFile.java` gives the install screen the file, in place of androidx's FileProvider.
   - `build.py`: builds `shadowing.apk`. No Gradle: it downloads the libraries in `LIBS` once to `%LOCALAPPDATA%\Android\libs`, checks their SHA-256 and packs them itself. Only for 64-bit ARM phones unless `--abi` says otherwise.
-  - `signing.jks`: made by the first build. **Don't delete or replace it:** without it, updates can't install over the app, and uninstalling erases the user's data on the phone.
+  - `signing.jks` and `keystore.properties` (its password): made by the first build, neither is in git. **Don't delete or replace them, and keep a backup of both off this PC:** without them, updates can't install over the app, and uninstalling erases the user's data on the phone.
 - `sets/`: the user's uploads, created on first use. **User data: don't edit or delete it.**
   - `<id>/set.json`: name and lines.
   - `<id>/audio.json`: whether the set uses `episode/` or `clips/`.
@@ -33,6 +34,18 @@ python server.py --sets <temp folder> --phone <temp folder> --port 8950 --no-bro
 ```
 
 Android: `python android/build.py`, then open `android/shadowing.apk` on the phone. Rebuild after changing the page. `--debug` allows inspecting it from `chrome://inspect`. The tools are in `%LOCALAPPDATA%\Android` (`jdk-17` and `Sdk`).
+
+## Cut a release
+
+The app finds updates through the releases on GitHub, so a release reaches every phone.
+
+1. Commit everything. The number of commits gives the version (`1.16`), which is also the APK's version name and, with a `v`, the tag. The version code is the build time, so it always goes up.
+2. `python android/build.py --release` builds `android/shadowing-<version>.apk`, signed. It stops if something isn't committed or the key is missing.
+3. Run the two commands it prints: `git push`, then `gh release create v<version> …`. `gh` asks for the release notes, which the app shows. Don't mark it as a draft or prerelease, as the app ignores those.
+
+Attach only that one `.apk`. Never delete and remake a release with a version that phones already have. The first version with the updater has to be installed by hand.
+
+## Test
 
 There are no automated tests. Check changes in a browser, including a refresh to confirm that uploads come back.
 
@@ -76,4 +89,4 @@ Review uses Leitner boxes, not Anki's algorithm; the user asked for this. `S.box
 - **Uploads:** `server.py` checks set ids and file names, writes to a `.part` file first, and supports range requests, which seeking needs. Allowed file types are in `MEDIA_TYPES`.
 - **Security:** keep the `127.0.0.1` binding and the `Host` and `Origin` checks.
 - **Updates:** Video > Updates lists every git commit. `updates()` in `server.py` makes `updates.js` from `git log`; it isn't a file in the folder. Each commit is a version, named by itself from the number of commits (1.1, 1.2, …), also as the Android app's version name, so never rewrite pushed commits. So write commit messages for the user: a title that says what was added, then a short text in plain English. Commit before running `android/build.py`, or the phone's list misses the newest one.
-- The repository on GitHub is private. Keep `android/signing.jks`, `android/shadowing.apk` and `sets/` out of it: the audio comes from other people's videos and can be large.
+- The repository on GitHub is public since 2026-12-31, because the app reads its releases without a token. Never commit anything private. Keep `android/signing.jks`, `android/keystore.properties`, APKs and `sets/` out of it: the audio comes from other people's videos and can be large.

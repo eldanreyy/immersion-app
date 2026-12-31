@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
     private AnkiLink anki;
+    private Updater updater;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -64,6 +65,9 @@ public class MainActivity extends Activity {
         }
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         server.anki = anki = new AnkiLink(this);
+        updater = new Updater(this);
+        if (state == null) updater.tidy(); // not when Android restarts the app during an update
+        updater.checkQuietly();
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
@@ -138,6 +142,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void removeDownload(String pass, String id) { if (PASS.equals(pass)) downloader.remove(id); }
+
+        @JavascriptInterface
+        public void checkUpdate(String pass) { if (PASS.equals(pass)) runOnUiThread(() -> updater.check(true)); }
     }
 
     private final class Client extends WebViewClient {
@@ -191,6 +198,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == Updater.ALLOW && updater != null) updater.allowed();
         if (code != PICK || picking == null) return;
         Uri[] files = null;
         if (result == RESULT_OK && data != null) {
@@ -217,10 +225,12 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (web != null) web.onResume();
+        if (updater != null) updater.visible(true);
     }
 
     @Override
     protected void onStop() {
+        if (updater != null) updater.visible(false);
         if (web != null) web.onPause(); // app.js stops the audio when the page is hidden
         super.onStop();
     }
@@ -234,6 +244,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (updater != null) updater.close();
         if (anki != null) {
             anki.answered();
             if (server.anki == anki) server.anki = null;
