@@ -1,7 +1,7 @@
 {
 const $=i=>document.getElementById(i);
 const LS='shadowing.v1';
-let S={v:2,set:'',pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',yt:{},watch:{},lib:null};
+let S={v:2,set:'',pos:{},box:{},speed:1,rep:0,auto:false,filter:'gf',tab:'you',home:'vocabs',yt:{},watch:{},lib:null};
 let sets={};
 let customIds=[];
 try{const x=JSON.parse(localStorage.getItem(LS)||'null');if(x){if(x.S&&!x.S.box)delete x.S.rep;if(x.S&&x.S.v!==2)delete x.S.auto;Object.assign(S,x.S||{},{v:2});for(const s of (x.custom||[])){sets[s.id]=s;customIds.push(s.id)}}}catch(e){}
@@ -69,7 +69,8 @@ function nextBox(l,ok){
   const b=boxOf(l);if(!ok)return 1;if(!b)return 2;
   return b[1]===today()?b[0]:Math.min(STEP.length,b[0]+1);
 }
-/* In "For you", an answered line leaves the feed, so there is no scrolling back to it. */
+/* S.tab says how the lines are face: 'you' is a review (Boxes) and 'ep' is the whole video in order (Lines).
+   In a review, an answered line leaves the feed, so there is no scrolling back to it. */
 function answer(cards,ok){
   const set=S.set,all=S.box[set]??={},was=feed,back=cards[0],old=cards.map(c=>[c.l,all[c.l.n]]),f=$('feed');let to;
   for(const c of cards){to=nextBox(c.l,ok);all[c.l.n]=[to,today()]}
@@ -82,12 +83,12 @@ function answer(cards,ok){
       at=-1;show(0);feed[0].el.classList.add('enter');
     }
   }else{drawCards(back.l);const i=at+1;show(i);f.children[i].classList.add('enter')}
-  persist();drawDue();const now=feed;
+  persist();const now=feed;
   status((cards.length>1?cards.length+' lines: got it.':(ok?'Got it':'Again')+': box '+to+', back '+inDays(STEP[to-1])+'.'),()=>{
     for(const [l,b] of old)if(b)all[l.n]=b;else delete all[l.n];
     persist();if(S.set!==set)return;if(feed!==now){buildFeed();return}
     feed=was;for(const c of feed){c.el.classList.remove('enter');c.el.style.transform=''}
-    f.replaceChildren(...feed.map(c=>c.el),f.lastElementChild);drawCards();drawDue();at=-1;show(feed.indexOf(back));
+    f.replaceChildren(...feed.map(c=>c.el),f.lastElementChild);drawCards();at=-1;show(feed.indexOf(back));
   });
 }
 /* Swiping up to the next line means "Got it". It counts once the feed has come to rest. */
@@ -120,7 +121,6 @@ function again(){
   f.addEventListener('click',e=>{if(dragged&&e.timeStamp-dragged<80){e.stopPropagation();e.preventDefault()}},true);
 }
 const dueLines=()=>vis().filter(l=>dueIn(l)===0);
-function drawDue(){const n=dueLines().length;$('due').hidden=!n;$('due').textContent=n;$('due').setAttribute('aria-label',n+' to review')}
 function drawBoxes(){
   const V=vis(),due=dueLines().length,fresh=V.filter(l=>!boxOf(l)).length;
   $('boxSum').textContent=(due?many(due,'line')+' to review today':'Nothing to review today')+', '+fresh+' new.';
@@ -545,8 +545,7 @@ function buildFeed(){
   if(S.tab==='you')feed=[...dueLines().sort((a,b)=>boxOf(a)[0]-boxOf(b)[0]||a.n-b.n),...V.filter(l=>!boxOf(l))].map(l=>({l}));
   else feed=V.map(l=>({l}));
   const f=$('feed');f.textContent='';for(const c of feed)f.append(makeCard(c));f.append(endCard());
-  drawTabs();
-  drawDue();at=-1;
+  at=-1;
   const want=S.tab==='ep'?feed.findIndex(c=>c.l.n>=(S.pos[S.set]??0)):0;show(Math.max(0,want));
 }
 function endCard(){
@@ -602,27 +601,143 @@ function activate(i){
 $('feed').addEventListener('scroll',()=>{const f=$('feed');const h=f.lastElementChild?.getBoundingClientRect().height;if(!h)return;const i=Math.round(f.scrollTop/h);if(Math.abs(f.scrollTop-i*h)<h*.3)activate(Math.min(i,feed.length))},{passive:true});
 new ResizeObserver(()=>{const f=$('feed');if(f.children[at])f.scrollTo({top:f.children[at].offsetTop,behavior:'instant'})}).observe($('feed'));
 function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;persist();buildFeed();if(panel)openPanel('')});
-function drawTabs(){const w=panel==='watch';document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',!w&&b.dataset.tab===S.tab));$('watchBtn').setAttribute('aria-pressed',w)}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.home=b.dataset.tab;persist();if(panel===HOME){drawTabs();openCards()}else openPanel(HOME)});
+function drawTabs(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',panel===HOME&&b.dataset.tab===S.home));$('watchBtn').setAttribute('aria-pressed',panel==='watch')}
+
+/* ---- cards from AnkiDroid ---- */
+/* The home screen: due cards of an Anki deck, one per screen. VOCABS and LISTENING differ only in their deck. SHADOWING is still empty.
+   AnkiDroid keeps the schedule and decides which card comes next, so there is only one card at a time. S.home is the open tab and
+   S.decks the deck of each tab, as {id, name}. face is the card on screen. */
+const TABS={vocabs:'VOCABS',listening:'LISTENING',shadowing:'SHADOWING'};
+let face=null,cardTurn=0,cardBusy=false,cardAudio=null;
+function blank(title,text,label,go){
+  hush();face=null;$('deckCard').replaceChildren();$('deckHint').textContent='';
+  const L=[h('h2','',title)];if(text)L.push(h('p','',text));if(label){const b=h('button','main',label);b.onclick=go;L.push(b)}
+  $('deckMsg').className=title==='Loading…'?'slow':'';$('deckMsg').replaceChildren(...L);
+}
+/* The chosen deck, or at first the one with the tab's own name. */
+function deckFor(tab,all){
+  if(S.decks?.[tab])return S.decks[tab];const d=all.find(d=>d.name.trim().toUpperCase()===TABS[tab]);
+  if(d){S.decks={...S.decks,[tab]:{id:d.id,name:d.name}};persist()}return d;
+}
+/* With keep, the card on screen stays if AnkiDroid would still show it. */
+async function openCards(keep){
+  const tab=S.home,my=++cardTurn;
+  if(tab==='shadowing'){blank('Shadowing coming soon');return}
+  if(!droid||!srv){blank('Cards are on your phone','They come from AnkiDroid, so this tab works only in the Android app.');return}
+  if(!keep||!face)blank('Loading…');
+  try{
+    const d=S.decks?.[tab]||deckFor(tab,(await ask('anki/decks')).decks);if(my!==cardTurn)return;
+    if(!d){blank('Which deck?','Choose the AnkiDroid deck for '+TABS[tab]+'.','Choose a deck',()=>{openPanel('set');$('ankiBox').scrollIntoView()});return}
+    const x=await ask('anki/next?deck='+d.id);if(my!==cardTurn)return;
+    if(keep&&face&&face.id===d.id&&face.note===x.note&&face.ord===x.ord&&face.state===x.state)return;
+    if(!x.note){blank('No cards due',x.deck+': '+x.review+' to review, '+x.learning+' learning, '+x.fresh+' new.','Look again',()=>openCards());return}
+    $('deckMsg').replaceChildren();$('deckCard').replaceChildren();
+    face={...x,id:d.id,at:Date.now(),open:false};side(x.front);const box=$('deckCard');box.className='';void box.offsetWidth;box.className='enter';
+  }catch(e){if(my===cardTurn)blank('AnkiDroid didn\'t open',why(e),'Try again',()=>openCards())}
+}
+const SOUND_TAG=/\[sound:([^\]]+)\]/g;
+/* Draws one side and plays its sounds. */
+function side(html){
+  const c=face,t=h('textarea'),files=[];
+  /* Lapis puts sounds inside its scripts too, so this may only use characters that are safe there. */
+  html=html.replace(SOUND_TAG,(_,n)=>{t.innerHTML=n;files.push(t.value);return'<a class="replay-button soundLink" href="#" data-sound="'+encodeURIComponent(t.value).replace(/'/g,'%27')+'"><span><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30"></circle><path d="M25 18v28l22-14z"></path></svg></span></a>'});
+  const f=h('iframe');f.title=c.open?'Back of the card':'Front of the card';f.setAttribute('sandbox','allow-scripts');
+  /* The same classes as in AnkiDroid's dark mode, because card styles look for them. */
+  f.srcdoc='<!doctype html><html class="mobile android linux js"><head><meta charset="utf-8"><base href="'+location.origin+c.files+'"><style>'+CARD_CSS+'</style><style>'+c.css+'</style><script>('+inCard+')()<\/script></head><body class="card card'+(+c.ord+1)+' nightMode night_mode"><div id="content" dir="auto">'+html+'</div></body></html>';
+  $('deckCard').append(f);c.frame=f;
+  const T=c.times||[],good=T[c.buttons>=4?2:1],left=c.review+c.learning+c.fresh,clean=x=>x?' · '+x.replace(/[\u2066-\u2069]/g,''):'';
+  $('deckHint').replaceChildren(...(c.open?['← Again'+clean(T[0]),'↑ Good'+clean(good)]:['Double tap for the back',left+' left']).map(x=>h('span','',x)));
+  playCard(files);
+}
+const CARD_CSS='html{background:#000;overscroll-behavior:none;touch-action:pan-y}body{margin:0;overflow-wrap:break-word;color:#fff;background:#000}#content{margin:.5em}img,video{max-width:100%}li{text-align:start}pre{text-align:left}.replay-button{text-decoration:none}.replay-button span{display:inline-block;vertical-align:middle;padding:5px}.replay-button svg{width:32px;height:32px}.replay-button circle{fill:#d3d3d3}.replay-button path{fill:#000}';
+/* Runs inside the card's frame, so it can't use anything from this file. The frame can't reach the app and only sends messages. */
+function inCard(){
+  const say=m=>parent.postMessage(m,'*');
+  /* A frame like this has no storage, and templates that use it would stop. */
+  for(const k of ['localStorage','sessionStorage']){const m=new Map();Object.defineProperty(window,k,{value:{getItem:i=>m.get(String(i))??null,setItem:(i,v)=>{m.set(String(i),String(v))},removeItem:i=>{m.delete(String(i))},clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}})}
+  document.addEventListener('DOMContentLoaded',()=>say({ready:1}));
+  document.addEventListener('click',e=>{
+    const a=e.target.closest?.('a');if(!a)return;e.preventDefault();
+    if(a.dataset.sound)say({sound:decodeURIComponent(a.dataset.sound)});else if(/^https:/.test(a.getAttribute('href')||''))say({link:a.href});
+  },true);
+  /* Swiping up scrolls a long card first. It counts once the end is on screen when the swipe starts. */
+  const rooms=(el,down)=>{
+    const root=document.scrollingElement;
+    for(;el;el=el.parentElement){
+      const s=getComputedStyle(el),scrolls=x=>el===root||/auto|scroll/.test(x);
+      if(down?scrolls(s.overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>3:el!==root&&scrolls(s.overflowX)&&el.scrollWidth-el.clientWidth-el.scrollLeft>3)return true;
+    }
+    return false;
+  };
+  let s=null,tap=null;
+  document.addEventListener('touchstart',e=>{
+    if(e.touches.length>1){s=tap=null;return}
+    const t=e.touches[0];s={x:t.clientX,y:t.clientY,at:e.timeStamp,down:rooms(e.target,true),wide:rooms(e.target,false)};
+  },{passive:true});
+  document.addEventListener('touchcancel',()=>{s=null});
+  document.addEventListener('touchend',e=>{
+    if(!s||e.touches.length)return;const t=e.changedTouches[0],x=t.clientX-s.x,y=t.clientY-s.y,o=s;s=null;
+    if(Math.hypot(x,y)<14){
+      if(e.timeStamp-o.at>350||e.target.closest?.('a,button,input,summary'))tap=null;
+      else if(tap&&e.timeStamp-tap.at<350&&Math.hypot(t.clientX-tap.x,t.clientY-tap.y)<50){tap=null;say({twice:1})}
+      else tap={x:t.clientX,y:t.clientY,at:e.timeStamp};
+      return;
+    }
+    tap=null;if(-y>70&&-y>1.3*Math.abs(x)&&!o.down)say({swipe:'up'});else if(-x>70&&-x>1.3*Math.abs(y)&&!o.wide)say({swipe:'left'});
+  },{passive:true});
+}
+addEventListener('message',e=>{
+  const c=face;if(!c||panel!==HOME||e.source!==c.frame?.contentWindow)return;const m=e.data||{};
+  /* The front stays until the back is ready, so nothing flashes. */
+  if(m.ready)while($('deckCard').firstChild!==c.frame)$('deckCard').firstChild.remove();
+  if(typeof m.sound==='string')playCard([m.sound]);
+  if(typeof m.link==='string'&&m.link.startsWith('https:'))location.href=m.link; /* MainActivity opens it in the browser */
+  if(cardBusy)return;
+  if(!c.open){if(m.twice||m.swipe){c.open=true;side(c.back)}}
+  else if(m.swipe)rateCard(m.swipe==='up');
+});
+async function rateCard(good){
+  const c=face,box=$('deckCard'),my=cardTurn;cardBusy=true;hush();box.className=good?'up':'left';
+  try{
+    const r=await ask('anki/answer','PUT',JSON.stringify({note:c.note,ord:c.ord,state:c.state,buttons:c.buttons,good,ms:Date.now()-c.at}));
+    if(r.stale)status('This card was already answered in AnkiDroid.');
+    if(my===cardTurn){await wait(120);if(my===cardTurn){await openCards();box.classList.remove('up','left')}}
+  }catch(e){box.className='';status(why(e))}
+  cardBusy=false;
+}
+function hush(){cardAudio?.pause();cardAudio=null}
+async function playCard(files){
+  hush();if(!files.length||panel!==HOME||document.hidden)return;const a=cardAudio=new Audio(),c=face;
+  for(const n of files){
+    await new Promise(next=>{
+      a.onended=next;a.onerror=()=>{status(c.folder?'The sound '+n+' isn\'t in the media folder.':'To hear sounds and see pictures, choose AnkiDroid\'s media folder under Video.');next()};
+      a.src=c.files.slice(1)+encodeURIComponent(n);a.play().catch(()=>{});
+    });
+    if(cardAudio!==a)return;
+  }
+}
 
 /* ---- other screens ---- */
-let panel='',leaving=0;
+const HOME='cards';
+let panel=HOME,leaving=0;
+/* '' is the feed of lines. HOME is where the phone's Back button ends, so every other screen has a history entry. */
+const deeper=()=>{if(panel!==HOME&&!history.state?.p)try{history.pushState({p:1},'')}catch(e){}};
 function openPanel(p,fromBack){
   if(p===panel){if(!p)show(0);return}
-  if(p&&!panel)try{history.pushState({p},'')}catch(e){}
   /* Closes right away: YouTube's player can add history entries, and then going back wouldn't reach this page. */
-  if(!p&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
-  closeWatch();panel=p;stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!!p&&p!=='watch';drawTabs();
+  if(p===HOME&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
+  closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!['',HOME,'watch'].includes(p);drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
-  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(p==='watch'?'':p)));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp()}if(p==='watch')showReel();else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===({watch:HOME,'':'lines'}[p]??p)));
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel();else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
   if($('dict').open){$('dict').close();return}
-  if(Date.now()-shutAt<1000){shutAt=0;if(panel&&!history.state?.p)try{history.pushState({p:panel},'')}catch(e){}return}
+  if(Date.now()-shutAt<1000){shutAt=0;deeper();return}
   const mine=Date.now()-leaving<1000,big=!mine&&full;leaving=0;if(big)setFull(false);
-  if(mine||big){if(panel)try{history.pushState({p:panel},'')}catch(e){}}else if(panel)openPanel('',true);
+  if(mine||big)deeper();else if(panel!==HOME)openPanel(HOME,true);
 });
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
 function drawList(){
@@ -646,7 +761,7 @@ function drawSet(){
 function drawChips(){
   const on=(q,f)=>document.querySelectorAll(q).forEach(b=>b.setAttribute('aria-pressed',f(b)));
   on('.chip[data-speed]',b=>+b.dataset.speed===+S.speed);on('.chip[data-rep]',b=>+b.dataset.rep===+S.rep);on('.chip[data-f]',b=>b.dataset.f===S.filter);
-  $('autoBtn').setAttribute('aria-pressed',!!S.auto);$('autoNote').textContent=S.auto?(+S.rep?'Works in the In order feed. In For you, lines wait for your swipe.':'With Loop on, a line repeats until you swipe.'):'';
+  $('autoBtn').setAttribute('aria-pressed',!!S.auto);$('autoNote').textContent=S.auto?(+S.rep?'Works when you open a line from Lines. In a review, lines wait for your swipe.':'With Loop on, a line repeats until you swipe.'):'';
 }
 document.querySelectorAll('.chip[data-speed]').forEach(b=>b.onclick=()=>setSpeed(+b.dataset.speed));
 document.querySelectorAll('.chip[data-rep]').forEach(b=>b.onclick=()=>{S.rep=+b.dataset.rep;persist();drawChips()});
@@ -924,7 +1039,7 @@ $('dlStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
 
 /* The subtitles of a YouTube video: {ja, en}, each a list of {s, e, x}. server.py fetches them, because YouTube doesn't let pages do it. */
 const caps={};
-async function ask(path,method='GET'){const r=await fetch('api/'+path,{method}),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
+async function ask(path,method='GET',body){const r=await fetch('api/'+path,{method,body}),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
 async function captions(video){
   const id=video.id;if(caps[id])return caps[id];
   const tracks=await look(video),pick=l=>tracks.find(t=>!t.auto&&t.lang.split('-')[0]===l),ja=pick('ja'),en=pick('en');
@@ -1255,14 +1370,24 @@ async function addZips(list){
 /* ---- AnkiDroid ---- */
 /* Only in the Android app: AnkiLink.java reads AnkiDroid, and the app's own server passes it on. */
 $('ankiBox').hidden=$('vocTab').hidden=!droid;
-$('ankiBtn').onclick=async()=>{
-  const b=$('ankiBtn'),msg=$('ankiMsg'),ul=$('decks');b.disabled=true;ul.textContent='';msg.textContent='Connecting… If the phone asks, tap Allow.';
+async function drawDecks(){
+  const b=$('ankiBtn'),msg=$('ankiMsg');if(!droid||b.disabled)return;b.disabled=true;msg.textContent='Connecting… If the phone asks, tap Allow.';
   try{
-    const {decks}=await ask('anki/decks');msg.textContent='Connected. AnkiDroid has '+many(decks.length,'deck')+'.';b.textContent='Refresh';
-    for(const d of decks){const li=h('li','',d.name);li.append(h('small','',d.due+' due, '+d.fresh+' new'));ul.append(li)}
+    const {decks}=await ask('anki/decks');msg.textContent='Connected. Your ratings in VOCABS and LISTENING are saved in AnkiDroid.';
+    document.querySelectorAll('[data-deck]').forEach(s=>{
+      const now=deckFor(s.dataset.deck,decks),opt=(v,t)=>{const o=h('option','',t);o.value=v;return o};
+      s.replaceChildren(...decks.map(d=>opt(d.id,d.name+' ('+d.due+' due, '+d.fresh+' new)')));
+      if(!decks.some(d=>d.id===now?.id))s.prepend(opt('',now?now.name+' (not in AnkiDroid any more)':'Choose a deck'));
+      s.value=decks.some(d=>d.id===now?.id)?now.id:'';
+      s.onchange=()=>{const d=decks.find(d=>d.id===s.value);if(d){S.decks={...S.decks,[s.dataset.deck]:{id:d.id,name:d.name}};persist()}};
+    });
+    drawMedia(await ask('anki/media'));
   }catch(e){msg.textContent=why(e)}
   b.disabled=false;
-};
+}
+$('ankiBtn').onclick=drawDecks;
+function drawMedia({folder}){$('mediaMsg').textContent=folder?'Pictures and sounds come from the folder '+folder+'.':'To see the cards\' pictures and hear their sounds, choose AnkiDroid\'s media folder: AnkiDroid, then collection.media. The app can only read it. If Android doesn\'t let you, copy that folder from Anki on your PC to the phone and choose the copy.'}
+$('mediaBtn').onclick=async()=>{const b=$('mediaBtn');b.disabled=true;try{drawMedia(await ask('anki/media','PUT'));face=null}catch(e){$('mediaMsg').textContent=why(e)}b.disabled=false};
 
 /* The tab lists the words of the VOCABS deck with an interval of 21 days or more. Like in the feed, the meaning stays hidden until tapped.
    words holds these, and the whole deck goes to learn(), which colors the script. */
@@ -1310,8 +1435,8 @@ $('ytdlpBtn').onclick=async()=>{
 
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(droid){stop();stopRec();pauseWatch()}}
-  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
+  if(document.hidden){if(droid){hush();stop();stopRec();pauseWatch()}}
+  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(panel===HOME&&!face?.open&&!cardBusy)openCards(true);if(words&&Date.now()-wordsAt>3e5)loadVocab()}
 });
 
 /* ---- updates ---- */
@@ -1333,7 +1458,7 @@ $('checkBtn').onclick=async()=>{try{pass=pass||(await ask('pass')).pass;droid.ch
 addEventListener('keydown',e=>{
   if($('dict').open)return;
   if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(e.key==='Escape'&&panel){if(full)setFull(false);else openPanel('');return}
+  if(e.key==='Escape'&&panel!==HOME){if(full)setFull(false);else openPanel(HOME);return}
   if(panel==='watch'&&!listOpen()){
     const big=$('p-watch').classList.contains('big'),k={ArrowUp:()=>big?hop(-1):nextFilm(-1),ArrowDown:()=>big?hop(1):nextFilm(1),...(film&&{' ':flip,ArrowLeft:()=>seek(place()-5),ArrowRight:()=>seek(place()+5)})}[e.key];
     if(k&&!(e.key===' '&&e.target.closest('button'))){e.preventDefault();k()}return;
@@ -1360,8 +1485,9 @@ async function connectServer(){
 await connectServer();
 moveMarks(S.done);delete S.done;
 if(!sets[S.set])S.set=firstSet();
-persist();document.querySelector('nav button').setAttribute('aria-pressed',true);
-if(droid)recall();loadDicts();buildFeed();loadStored();if(droid&&srv)loadVocab();
+persist();document.querySelector('nav button').setAttribute('aria-pressed',true);$('feed').inert=true;drawTabs();
+/* The words wait for the first card, so that AnkiDroid isn't busy and Android asks for permission only once. */
+if(droid)recall();loadDicts();buildFeed();loadStored();openCards().then(()=>{if(droid&&srv&&(face||S.home==='shadowing'||S.decks))loadVocab()});
   try{
     const c=window.claude;if(!c?.use)return;
     const [d,u]=await Promise.all([c.use('db'),c.use('user')]);if(!d||!u)return;

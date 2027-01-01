@@ -29,16 +29,23 @@
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><path d="M9.640 7.640A4 4 0 1 0 7.640 9.640L10 12l-2.360 2.360a4 4 0 1 0 2 2L12 14l7 7h3v-1zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM19 3l-6 6 2 2 7-7V3z"/></symbol>
 </svg>
-<div id="app">
+<div id="app" class="home">
   <video id="vid" playsinline preload="auto"></video>
   <div id="missed" aria-hidden="true">Again<small>Box 1</small></div>
   <main id="feed" tabindex="-1" aria-label="Lines"></main>
   <div id="tabs" role="group" aria-label="Feed">
-    <button data-tab="you">For you<span id="due" hidden></span></button>
-    <button data-tab="ep">In order</button>
+    <button data-tab="vocabs">VOCABS</button>
+    <button data-tab="listening">LISTENING</button>
+    <button data-tab="shadowing">SHADOWING</button>
     <button id="watchBtn">Watch</button>
   </div>
   <div class="time" aria-hidden="true"><i id="bar"></i></div>
+
+  <section class="panel" id="p-cards" aria-label="Cards">
+    <div id="deckCard"></div>
+    <div id="deckMsg" role="status"></div>
+    <p id="deckHint"></p>
+  </section>
 
   <section class="panel" id="p-watch" hidden aria-label="Watch">
     <div id="reel" tabindex="-1" aria-label="Videos"></div>
@@ -118,7 +125,7 @@
     <p id="boxSum"></p>
     <button id="reviewBtn" class="main">Start</button>
     <ol id="boxes"></ol>
-    <p class="soft">In For you, <b>swipe up</b> for Got it: the line moves up one box and leaves the feed. <b>Swipe left</b> for Again: it goes back to box 1. In order is for browsing, so only swiping left counts there. Higher boxes come back less often. A line moves up at most once a day.</p>
+    <p class="soft">In a review, <b>swipe up</b> for Got it: the line moves up one box and leaves the feed. <b>Swipe left</b> for Again: it goes back to box 1. Opening a line from Lines is for browsing, so only swiping left counts there. Higher boxes come back less often. A line moves up at most once a day.</p>
   </section>
 
   <section class="panel" id="p-set" hidden aria-label="Video and settings">
@@ -152,9 +159,13 @@
     </div>
     <div id="ankiBox" hidden>
       <h2>AnkiDroid</h2>
-      <p class="soft" id="ankiMsg" role="status">Connect to see your decks here. Nothing in AnkiDroid is changed.</p>
-      <button class="chip" id="ankiBtn">Connect to AnkiDroid</button>
-      <ul id="decks"></ul>
+      <p class="soft" id="ankiMsg" role="status"></p>
+      <label class="field">VOCABS deck<select data-deck="vocabs"></select></label>
+      <label class="field">LISTENING deck<select data-deck="listening"></select></label>
+      <label class="field">SHADOWING deck<select data-deck="shadowing"></select></label>
+      <button class="chip" id="ankiBtn">Refresh the decks</button>
+      <p class="soft" id="mediaMsg" role="status"></p>
+      <button class="chip" id="mediaBtn">Choose the media folder</button>
     </div>
     <div id="ytdlpBox" hidden>
       <h2>YouTube downloader</h2>
@@ -178,7 +189,7 @@
   </div></dialog>
   <div id="toast" role="status"><span></span><button hidden>Undo</button></div>
   <nav aria-label="Main">
-    <button data-p=""><svg><use href="#i-home"/></svg>Home</button>
+    <button data-p="cards"><svg><use href="#i-home"/></svg>Home</button>
     <button data-p="lines"><svg><use href="#i-list"/></svg>Lines</button>
     <button data-p="add" class="plus" aria-label="Add a video"><b>+</b></button>
     <button data-p="boxes"><svg><use href="#i-box"/></svg>Boxes</button>

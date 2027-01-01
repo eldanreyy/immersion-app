@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Opening Android's install screen for the app's own updates. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- AnkiDroid: reading and adding cards, and being allowed to see that it is installed. -->
+    <!-- AnkiDroid: reading cards and saving their ratings, and being allowed to see that it is installed. -->
     <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
     <queries>
         <package android:name="com.ichi2.anki" />

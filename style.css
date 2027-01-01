@@ -50,13 +50,24 @@ svg{fill:currentColor;display:block}
 #vid{position:absolute;left:0;top:0;width:100%;height:calc(100% - var(--nav));object-fit:contain;display:none}
 #app.video #vid{display:block}
 #app.video #feed .card:not(.end){background:none}#app.video #feed :is(.back,.still){display:none}
-#tabs{position:absolute;top:0;left:0;right:0;display:flex;justify-content:center;gap:22px;pointer-events:none}
-#tabs button{pointer-events:auto;min-height:48px;font-weight:700;font-size:17px;opacity:.65;text-shadow:0 1px 4px #000b;position:relative}
+#tabs{position:absolute;top:0;left:0;right:0;display:flex;justify-content:center;gap:16px;pointer-events:none}
+#tabs button{pointer-events:auto;min-height:48px;font-weight:700;font-size:14px;opacity:.65;text-shadow:0 1px 4px #000b;position:relative}
 #tabs [aria-pressed=true]{opacity:1}
 #tabs [aria-pressed=true]::after{content:"";position:absolute;left:28%;right:28%;bottom:6px;height:3px;border-radius:3px;background:#fff}
-#due{display:inline-block;margin-left:5px;padding:0 6px;border-radius:99px;background:var(--acc);font-size:12px;line-height:18px;vertical-align:2px}
 .time{position:absolute;left:0;right:0;bottom:var(--nav);height:2px;background:#fff3}
 .time i{display:block;height:100%;width:0;background:#fff}
+
+/* cards from AnkiDroid, each in a frame of its own */
+#p-cards{padding:0;background:#000;overflow:hidden}
+#deckCard{position:absolute;inset:48px 0 30px}
+#deckCard.up,#deckCard.left{transition:transform .18s ease-in}
+#deckCard.up{transform:translateY(-110%)}#deckCard.left{transform:translateX(-110%)}
+#deckCard.enter{animation:enter .22s ease-out}
+#deckCard iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}
+#deckMsg{position:absolute;inset:48px 0 30px;display:grid;place-content:center;justify-items:center;text-align:center;padding:30px;gap:12px;pointer-events:none}
+#deckMsg>*{pointer-events:auto;margin:0}#deckMsg h2{font-size:26px}#deckMsg p{color:#d5d6df}#deckMsg .main{width:auto;padding:0 24px}
+#deckMsg.slow{animation:appear .2s .6s both}@keyframes appear{from{opacity:0}}
+#deckHint{position:absolute;left:14px;right:14px;bottom:0;height:30px;margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:#d5d6df;white-space:nowrap}
 
 /* words by the VOCABS deck: pastel text with a shadow, in a rounded box filled with half-transparent white, as the user asked */
 .w-mature{color:#a8e6a3}.w-deck{color:#a3c9ff}.w-new{color:#ffa3a3}
@@ -73,7 +84,7 @@ nav [aria-pressed=true]{color:#fff}
 /* watch: laid out like the feed, one video per swipe. #player sits in the card that plays. */
 #app.wide{max-width:none}
 #app.wide nav{padding:0 max(0px,calc(50% - 240px))}
-#app.watch #tabs{z-index:1}#app.wide #tabs{display:none}#app.list #tabs{background:var(--panel)}
+#app:is(.watch,.home) #tabs{z-index:1}#app.wide #tabs{display:none}#app.list #tabs{background:var(--panel)}
 #p-watch{padding:0;background:#000;overflow:hidden}
 #reel{position:absolute;inset:0;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none;outline:0}
 #reel,#reel *{touch-action:pan-y}
@@ -179,7 +190,6 @@ a{color:#9fb0ff}
 #words{list-style:none;padding:0;margin:12px 0}#words li{border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 52px}
 #words button{width:100%;min-height:52px;padding:8px 0;text-align:left;font-size:20px;font-weight:500;overflow-wrap:anywhere}
 #words .more{display:block;font-size:15px;font-weight:400;white-space:pre-line}#words .more span{display:block}#words .more .soft{font-size:15px}
-#decks{list-style:none;padding:0;margin:12px 0}#decks li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#decks small{flex:none;color:var(--soft)}
 #dicts{list-style:none;padding:0;margin:12px 0}#dicts li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}#dicts small{display:block;color:var(--soft)}#dicts .chip{flex:none}
 .file:has(:disabled){opacity:.5;cursor:default}
 

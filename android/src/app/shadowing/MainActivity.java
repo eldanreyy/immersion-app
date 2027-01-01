@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
             if (r.getUrl().toString().startsWith(HOME)) return false;
+            if (!r.isForMainFrame() && "about".equals(r.getUrl().getScheme())) return false; // a card from AnkiDroid
             if (!r.isForMainFrame() && "https".equals(r.getUrl().getScheme())) return false; // YouTube's player in Watch
             if ("https".equals(r.getUrl().getScheme())) try {
                 startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
@@ -199,6 +200,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         if (code == Updater.ALLOW && updater != null) updater.allowed();
+        if (code == AnkiLink.FOLDER && anki != null) anki.chosen(result == RESULT_OK && data != null ? data.getData() : null);
         if (code != PICK || picking == null) return;
         Uri[] files = null;
         if (result == RESULT_OK && data != null) {
@@ -246,7 +248,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (updater != null) updater.close();
         if (anki != null) {
-            anki.answered();
+            anki.close();
             if (server.anki == anki) server.anki = null;
         }
         if (web != null) { web.destroy(); web = null; }

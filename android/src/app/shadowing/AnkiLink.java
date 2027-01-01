@@ -1,9 +1,19 @@
 package app.shadowing;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.UriPermission;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,12 +31,16 @@ import org.json.JSONObject;
  * Runs on the server's threads, never on the screen's thread, so it may wait.
  */
 final class AnkiLink implements LocalServer.Anki {
-    static final int ASK = 3;
+    static final int ASK = 3, FOLDER = 5;
     private static final String APP = "com.ichi2.anki", PERMISSION = APP + ".permission.READ_WRITE_DATABASE", PROVIDER = APP + ".flashcards";
-    private static final Uri DECKS = Uri.parse("content://" + PROVIDER + "/decks"), NOTES = Uri.parse("content://" + PROVIDER + "/notes"), MODELS = Uri.parse("content://" + PROVIDER + "/models");
+    private static final Uri DECKS = Uri.parse("content://" + PROVIDER + "/decks"), NOTES = Uri.parse("content://" + PROVIDER + "/notes"), MODELS = Uri.parse("content://" + PROVIDER + "/models"),
+        SCHEDULE = Uri.parse("content://" + PROVIDER + "/schedule");
+    /** What changes when a card is answered. */
+    private static final String[] STATE = {"reps", "queue", "due", "left", "interval", "deck_id"};
+    private static final String STORAGE = "com.android.externalstorage.documents";
 
     private final Activity screen;
-    private volatile CountDownLatch asking;
+    private volatile CountDownLatch asking, choosing;
 
     AnkiLink(Activity screen) { this.screen = screen; }
 
@@ -34,6 +48,12 @@ final class AnkiLink implements LocalServer.Anki {
     void answered() {
         CountDownLatch waiting = asking;
         if (waiting != null) waiting.countDown();
+    }
+
+    /** The screen is closing, so nobody will answer any more. */
+    void close() {
+        answered();
+        if (choosing != null) choosing.countDown();
     }
 
     private boolean allowed() { return screen.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED; }
@@ -103,5 +123,144 @@ final class AnkiLink implements LocalServer.Anki {
             throw trouble(e);
         }
         return all;
+    }
+
+    @Override
+    public JSONObject next(String deck) throws LocalServer.Refused, JSONException {
+        connect();
+        JSONObject x = new JSONObject().put("folder", !folder().isEmpty());
+        try {
+            try (Cursor c = screen.getContentResolver().query(Uri.withAppendedPath(DECKS, deck), new String[] {"deck_name", "deck_count"}, null, null, null)) {
+                if (c == null || !c.moveToFirst()) throw new LocalServer.Refused("That deck isn't in AnkiDroid any more. Choose another one under Video, AnkiDroid.");
+                JSONArray n = new JSONArray(c.getString(1));
+                x.put("deck", c.getString(0)).put("learning", n.optInt(0)).put("review", n.optInt(1)).put("fresh", n.optInt(2));
+            }
+            String note, ord;
+            // AnkiDroid selects the deck for this question only, then goes back to the user's own.
+            try (Cursor c = screen.getContentResolver().query(SCHEDULE, new String[] {"note_id", "ord", "button_count", "next_review_times"}, "limit=?, deckID=?", new String[] {"1", deck}, null)) {
+                if (c == null || !c.moveToFirst()) return x;
+                note = c.getString(0);
+                ord = c.getString(1);
+                x.put("buttons", c.getInt(2)).put("times", new JSONArray(c.getString(3)));
+            }
+            try (Cursor c = screen.getContentResolver().query(card(note, ord), new String[] {"question", "answer"}, null, null, null)) {
+                if (c == null || !c.moveToFirst()) return x;
+                x.put("note", note).put("ord", ord).put("front", c.getString(0)).put("back", c.getString(1)).put("state", state(note, ord));
+            }
+            // The card's HTML comes without the note type's CSS.
+            x.put("css", one(Uri.withAppendedPath(MODELS, one(Uri.withAppendedPath(NOTES, note), "mid")), "css"));
+        } catch (RuntimeException e) {
+            throw trouble(e);
+        }
+        return x;
+    }
+
+    private static Uri card(String note, String ord) { return NOTES.buildUpon().appendPath(note).appendPath("cards").appendPath(ord).build(); }
+
+    private String one(Uri from, String column) {
+        try (Cursor c = screen.getContentResolver().query(from, new String[] {column}, null, null, null)) {
+            return c != null && c.moveToFirst() && c.getString(0) != null ? c.getString(0) : "";
+        }
+    }
+
+    /** "" if this AnkiDroid is too old to tell. */
+    private String state(String note, String ord) {
+        try (Cursor c = screen.getContentResolver().query(card(note, ord), STATE, null, null, null)) {
+            StringBuilder all = new StringBuilder();
+            if (c != null && c.moveToFirst()) for (int i = 0; i < STATE.length; i++) all.append(c.getString(i)).append(' ');
+            return all.toString();
+        } catch (UnsupportedOperationException e) {
+            return "";
+        }
+    }
+
+    /** With four buttons, Good is the third. With two or three, it is the second. Again is always the first. */
+    static int ease(boolean good, int buttons) { return !good ? 1 : buttons >= 4 ? 3 : 2; }
+
+    @Override
+    public JSONObject answer(JSONObject rating) throws LocalServer.Refused, JSONException {
+        connect();
+        String note = String.valueOf(Long.parseLong(rating.getString("note"))), ord = String.valueOf(rating.getInt("ord"));
+        try {
+            String before = state(note, ord);
+            if (!before.equals(rating.getString("state"))) return new JSONObject().put("stale", true);
+            ContentValues v = new ContentValues();
+            v.put("note_id", Long.parseLong(note));
+            v.put("ord", Integer.parseInt(ord));
+            v.put("answer_ease", ease(rating.getBoolean("good"), rating.getInt("buttons")));
+            v.put("time_taken", rating.getLong("ms"));
+            int done = screen.getContentResolver().update(SCHEDULE, v, null, null);
+            // AnkiDroid hides its own errors here and says it worked, so look at the card.
+            if (done < 1 || (!before.isEmpty() && before.equals(state(note, ord)))) throw new LocalServer.Refused("AnkiDroid didn't save that answer. Try again.");
+        } catch (RuntimeException e) {
+            throw trouble(e);
+        }
+        return new JSONObject();
+    }
+
+    // AnkiDroid's API only names the pictures and sounds of a card, so the user shows the app their folder once.
+
+    private SharedPreferences saved() { return screen.getSharedPreferences("anki", Context.MODE_PRIVATE); }
+
+    /** The folder's place in Android's storage, such as "primary:AnkiDroid/collection.media", or "". */
+    private String folder() {
+        String tree = saved().getString("tree", "");
+        for (UriPermission p : screen.getContentResolver().getPersistedUriPermissions())
+            if (p.isReadPermission() && p.getUri().toString().equals(tree)) return saved().getString("folder", "");
+        return "";
+    }
+
+    @Override
+    public synchronized JSONObject media(boolean pick) throws LocalServer.Refused, JSONException {
+        if (pick) {
+            choosing = new CountDownLatch(1);
+            CountDownLatch waiting = choosing;
+            screen.runOnUiThread(() -> {
+                try {
+                    screen.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(STORAGE, "primary:AnkiDroid/collection.media")), FOLDER);
+                } catch (ActivityNotFoundException e) { waiting.countDown(); }
+            });
+            try { waiting.await(10, TimeUnit.MINUTES); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        return new JSONObject().put("folder", folder().replaceFirst("^primary:", ""));
+    }
+
+    /** The user chose a folder, or null. */
+    void chosen(Uri tree) {
+        if (tree != null && STORAGE.equals(tree.getAuthority())) {
+            screen.getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            String id = DocumentsContract.getTreeDocumentId(tree), found = id;
+            // Choosing the AnkiDroid folder itself is fine too.
+            for (String inside : new String[] {"collection.media", "AnkiDroid/collection.media"})
+                if (found.equals(id) && exists(tree, join(id, inside))) found = join(id, inside);
+            saved().edit().putString("tree", tree.toString()).putString("folder", found).apply();
+        }
+        if (choosing != null) choosing.countDown();
+    }
+
+    private static String join(String folder, String name) { return folder + (folder.endsWith(":") ? "" : "/") + name; }
+
+    private boolean exists(Uri tree, String id) {
+        try (Cursor c = screen.getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, id), new String[] {"document_id"}, null, null, null)) {
+            return c != null && c.moveToFirst();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public FileInputStream file(String name) throws FileNotFoundException {
+        String folder = folder();
+        if (folder.isEmpty()) throw new FileNotFoundException();
+        try {
+            ParcelFileDescriptor f = screen.getContentResolver().openFileDescriptor(
+                DocumentsContract.buildDocumentUriUsingTree(Uri.parse(saved().getString("tree", "")), join(folder, name)), "r");
+            if (f == null) throw new FileNotFoundException();
+            return new ParcelFileDescriptor.AutoCloseInputStream(f);
+        } catch (RuntimeException e) {
+            throw new FileNotFoundException();
+        }
     }
 }

@@ -9,7 +9,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -25,6 +24,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -43,6 +43,14 @@ final class LocalServer {
         JSONArray decks() throws Refused, JSONException;
         /** All words of the VOCABS deck, each marked as mature or not. */
         JSONArray vocab() throws Refused, JSONException;
+        /** The deck's name and counts, and the card AnkiDroid would show now, if any: both sides and the note type's CSS. */
+        JSONObject next(String deck) throws Refused, JSONException;
+        /** Rates a card from next(). Says "stale" if the card was answered elsewhere since then. */
+        JSONObject answer(JSONObject rating) throws Refused, JSONException;
+        /** The name of the folder with AnkiDroid's pictures and sounds, or "". With pick, the user chooses it first. */
+        JSONObject media(boolean pick) throws Refused, JSONException;
+        /** A picture or sound from that folder. */
+        FileInputStream file(String name) throws IOException;
     }
 
     /** yt-dlp and ffmpeg. Both calls take seconds, and more right after an install. */
@@ -60,7 +68,7 @@ final class LocalServer {
     /** What the page must show to use the downloads in the AndroidApp bridge. Other sites in the page can't read it here. */
     volatile String pass = "";
 
-    private static final Map<String, String> PAGES = new HashMap<>(), MEDIA = new HashMap<>();
+    private static final Map<String, String> PAGES = new HashMap<>(), MEDIA = new HashMap<>(), CARD = new HashMap<>();
     static {
         PAGES.put("index.html", "text/html; charset=utf-8");
         PAGES.put("style.css", "text/css; charset=utf-8");
@@ -73,6 +81,13 @@ final class LocalServer {
             "webm", "video/webm", "mkv", "video/x-matroska",
             "jpg", "image/jpeg", "jpeg", "image/jpeg", "png", "image/png", "webp", "image/webp"};
         for (int i = 0; i < types.length; i += 2) MEDIA.put(types[i], types[i + 1]);
+        // What Anki cards may use besides those.
+        CARD.putAll(MEDIA);
+        String[] more = {
+            "gif", "image/gif", "svg", "image/svg+xml", "avif", "image/avif", "bmp", "image/bmp", "ico", "image/x-icon",
+            "3gp", "audio/3gpp", "spx", "audio/ogg", "css", "text/css", "js", "text/javascript", "json", "application/json",
+            "ttf", "font/ttf", "otf", "font/otf", "woff", "font/woff", "woff2", "font/woff2"};
+        for (int i = 0; i < more.length; i += 2) CARD.put(more[i], more[i + 1]);
     }
     private static final int BLOCK = 256 * 1024, MAX_JSON = 20 * 1024 * 1024;
     private static final long SPARE = 50L * 1024 * 1024;
@@ -80,6 +95,11 @@ final class LocalServer {
     private final File root;
     private final Pages pages;
     private final String key;
+    /**
+     * Where cards find AnkiDroid's pictures. A card runs in a frame of its own that gets no cookies, so the address
+     * itself is the key, and it opens nothing else.
+     */
+    private final String cardFiles = "/anki/" + UUID.randomUUID() + "/";
     private final ServerSocket socket;
     private final Object lock = new Object();
 
@@ -186,6 +206,7 @@ final class LocalServer {
     private void check(Request q) throws Problem {
         String host = "127.0.0.1:" + socket.getLocalPort(), origin = q.headers.get("origin");
         boolean ok = host.equals(q.headers.get("host")) && (origin == null || origin.equals("http://" + host));
+        if (host.equals(q.headers.get("host")) && q.method.equals("GET") && q.path.startsWith(cardFiles)) return;
         String cookies = q.headers.get("cookie");
         if (!ok || cookies == null || !Arrays.asList(cookies.split(";\\s*")).contains("key=" + key)) throw new Problem(403, "Not allowed.");
     }
@@ -271,10 +292,23 @@ final class LocalServer {
             return;
         }
         if (q.path.equals("/api/anki/decks") || q.path.equals("/api/anki/vocab")) {
-            Anki a = anki;
-            if (a == null) throw new Problem(502, "Open the app again, then try once more.");
+            Anki a = anki();
             try { reply(q, 200, q.path.endsWith("decks") ? new JSONObject().put("decks", a.decks()) : new JSONObject().put("words", a.vocab())); }
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
+        if (q.path.equals("/api/anki/next") || q.path.equals("/api/anki/media")) {
+            try {
+                if (q.path.endsWith("media")) { reply(q, 200, anki().media(false)); return; }
+                if (!q.query.matches("deck=\\d{1,18}")) throw new Problem(400, "Bad deck.");
+                reply(q, 200, anki().next(q.query.substring(5)).put("files", cardFiles));
+            } catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
+        if (q.path.startsWith(cardFiles) && p.length == 3) {
+            if (p[2].isEmpty() || p[2].startsWith(".") || p[2].contains("/") || p[2].contains("\\") || !CARD.containsKey(extension(p[2]))) throw new Problem(404, "Not found.");
+            try (FileInputStream f = anki().file(p[2])) { sendMedia(q, p[2], f, "Access-Control-Allow-Origin: *\r\n"); }
+            catch (java.io.FileNotFoundException e) { throw new Problem(404, "Not found."); }
             return;
         }
         if (q.path.equals("/api/pass")) {
@@ -307,6 +341,12 @@ final class LocalServer {
         }
         if (p.length != 4 || !p[0].equals("media") || !(p[2].equals("episode") || p[2].equals("clips"))) throw new Problem(404, "Not found.");
         sendMedia(q, new File(new File(new File(root, checkId(p[1])), p[2]), safeName(p[3])));
+    }
+
+    private Anki anki() throws Problem {
+        Anki a = anki;
+        if (a == null) throw new Problem(502, "Open the app again, then try once more.");
+        return a;
     }
 
     private Tools tools() throws Problem {
@@ -372,27 +412,30 @@ final class LocalServer {
         return new long[] {first, last, 1};
     }
 
-    private static void mediaHead(Request q, String name, long[] part, long size) throws IOException {
+    private static void mediaHead(Request q, String name, long[] part, long size, String more) throws IOException {
         boolean some = part[2] == 1;
-        head(q, some ? 206 : 200, MEDIA.get(extension(name)), part[1] - part[0] + 1, "Accept-Ranges: bytes\r\nCache-Control: no-cache\r\n"
+        head(q, some ? 206 : 200, CARD.get(extension(name)), part[1] - part[0] + 1, "Accept-Ranges: bytes\r\nCache-Control: no-cache\r\n" + more
             + (some ? "Content-Range: bytes " + part[0] + "-" + part[1] + "/" + size + "\r\n" : ""));
     }
 
     private void sendMedia(Request q, File file) throws IOException, Problem {
         if (!file.isFile()) throw new Problem(404, "Not found.");
-        try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
-            long[] part = range(q, f.length());
-            mediaHead(q, file.getName(), part, f.length());
-            f.seek(part[0]);
-            byte[] block = new byte[BLOCK];
-            for (long left = part[1] - part[0] + 1; left > 0; ) {
-                int n = f.read(block, 0, (int) Math.min(block.length, left));
-                if (n < 0) break;
-                q.out.write(block, 0, n);
-                left -= n;
-            }
-            q.out.flush();
+        try (FileInputStream f = new FileInputStream(file)) { sendMedia(q, file.getName(), f, ""); }
+    }
+
+    private static void sendMedia(Request q, String name, FileInputStream f, String more) throws IOException, Problem {
+        long size = f.getChannel().size();
+        long[] part = range(q, size);
+        mediaHead(q, name, part, size, more);
+        f.getChannel().position(part[0]);
+        byte[] block = new byte[BLOCK];
+        for (long left = part[1] - part[0] + 1; left > 0; ) {
+            int n = f.read(block, 0, (int) Math.min(block.length, left));
+            if (n < 0) break;
+            q.out.write(block, 0, n);
+            left -= n;
         }
+        q.out.flush();
     }
 
     private JSONObject audio(String id) throws IOException, JSONException {
@@ -447,17 +490,18 @@ final class LocalServer {
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
             return;
         }
+        if (q.path.equals("/api/anki/answer") || q.path.equals("/api/anki/media")) {
+            try { reply(q, 200, q.path.endsWith("media") ? anki().media(true) : anki().answer(new JSONObject(body(q)))); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
         String[] p = parts(q);
         if (p.length < 3 || !p[0].equals("api") || !p[1].equals("sets")) throw new Problem(404, "Not found.");
         String id = checkId(p[2]);
         File folder = new File(root, id);
         if (q.unread == 0) throw new Problem(400, "The file is empty.");
         if (p.length == 3) {
-            if (q.unread > MAX_JSON) throw new Problem(413, "That set is too big.");
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            byte[] block = new byte[BLOCK];
-            for (int n; (n = q.take(block)) >= 0; ) body.write(block, 0, n);
-            JSONObject set = checkSet(body.toString("UTF-8"), id);
+            JSONObject set = checkSet(body(q), id);
             synchronized (lock) { writeJson(new File(folder, "set.json"), set); }
         } else if (p.length == 5 && p[3].equals("clips")) {
             String name = safeName(p[4]);
@@ -479,6 +523,14 @@ final class LocalServer {
         JSONObject audio;
         synchronized (lock) { audio = audio(id); }
         reply(q, 200, new JSONObject().put("audio", audio == null ? JSONObject.NULL : audio));
+    }
+
+    private static String body(Request q) throws IOException, Problem {
+        if (q.unread > MAX_JSON) throw new Problem(413, "That set is too big.");
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        byte[] block = new byte[BLOCK];
+        for (int n; (n = q.take(block)) >= 0; ) body.write(block, 0, n);
+        return body.toString("UTF-8");
     }
 
     /** Saves the upload under a temporary name, so a half upload never counts. */
