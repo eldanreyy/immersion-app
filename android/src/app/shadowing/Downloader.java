@@ -110,6 +110,15 @@ final class Downloader implements LocalServer.Tools {
         return new JSONObject().put("ytdlp", after).put("updated", !after.equals(before));
     }
 
+    /** The address of the first YouTube video in a text, or "". */
+    static String link(CharSequence text) {
+        for (String word : String.valueOf(text).split("\\s+")) {
+            Matcher m = LINK.matcher(word);
+            if (m.matches()) return "https://www.youtube.com/watch?v=" + m.group(1);
+        }
+        return "";
+    }
+
     /** Starts a download and returns right away: "" or why it can't start. */
     String download(String url) {
         Matcher m = LINK.matcher(url == null ? "" : url.trim());
@@ -296,6 +305,13 @@ final class Downloader implements LocalServer.Tools {
 
     /** The running download, the last problems, and the downloaded videos and clips, newest first. */
     JSONObject downloads() throws JSONException {
+        // Before the folders are read, so that a download that is over by then is among the videos.
+        JSONObject x = new JSONObject();
+        synchronized (jobs) {
+            Job j = job;
+            x.put("problem", problem).put("cutting", cutting).put("clipProblem", clipProblem);
+            if (j != null) x.put("now", new JSONObject().put("id", j.id).put("title", j.title).put("stage", j.cancelled ? "Cancelling…" : j.stage).put("percent", j.percent));
+        }
         JSONArray all = new JSONArray();
         JSONArray cuts = new JSONArray();
         for (File f : newestFirst(videos)) {
@@ -308,13 +324,7 @@ final class Downloader implements LocalServer.Tools {
             try { cuts.put(read(new File(clips, f.getName() + ".json")).put("size", f.length())); }
             catch (IOException | JSONException e) { /* being removed */ }
         }
-        JSONObject x = new JSONObject().put("clips", cuts);
-        synchronized (jobs) {
-            Job j = job;
-            x.put("problem", problem).put("cutting", cutting).put("clipProblem", clipProblem);
-            if (j != null) x.put("now", new JSONObject().put("id", j.id).put("title", j.title).put("stage", j.cancelled ? "Cancelling…" : j.stage).put("percent", j.percent));
-        }
-        return x.put("videos", all);
+        return x.put("clips", cuts).put("videos", all);
     }
 
     private static void discard(File f) {

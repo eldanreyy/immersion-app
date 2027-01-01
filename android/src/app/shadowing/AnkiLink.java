@@ -15,9 +15,11 @@ import android.provider.DocumentsContract;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -134,7 +136,7 @@ final class AnkiLink implements LocalServer.Anki {
         JSONObject x = new JSONObject().put("folder", !folder().isEmpty());
         try {
             try (Cursor c = screen.getContentResolver().query(Uri.withAppendedPath(DECKS, deck), new String[] {"deck_name", "deck_count"}, null, null, null)) {
-                if (c == null || !c.moveToFirst()) throw new LocalServer.Refused("That deck isn't in AnkiDroid any more. Choose another one under Video, AnkiDroid.");
+                if (c == null || !c.moveToFirst()) throw new LocalServer.Refused("That deck isn't in AnkiDroid any more. Choose another one in Settings, under AnkiDroid.");
                 JSONArray n = new JSONArray(c.getString(1));
                 x.put("deck", c.getString(0)).put("learning", n.optInt(0)).put("review", n.optInt(1)).put("fresh", n.optInt(2));
             }
@@ -197,6 +199,61 @@ final class AnkiLink implements LocalServer.Anki {
             if (done < 1 || (!before.isEmpty() && before.equals(state(note, ord)))) throw new LocalServer.Refused("AnkiDroid didn't save that answer. Try again.");
         } catch (RuntimeException e) {
             throw trouble(e);
+        }
+        return new JSONObject();
+    }
+
+    @Override
+    public JSONObject add(JSONObject word) throws LocalServer.Refused, JSONException {
+        connect();
+        long deck = Long.parseLong(word.getString("deck"));
+        JSONObject fields = word.getJSONObject("fields");
+        String deckName = one(Uri.withAppendedPath(DECKS, String.valueOf(deck)), "deck_name");
+        if (deckName.isEmpty()) throw new LocalServer.Refused("The VOCABS deck isn't in AnkiDroid any more. Choose another one in Settings, under AnkiDroid.");
+        Uri note = null;
+        boolean done = false;
+        try {
+            // The note type named Lapis, or else one with a longer name, such as "Lapis 1.5".
+            String type = null;
+            String[] labels = null;
+            try (Cursor c = screen.getContentResolver().query(MODELS, new String[] {"_id", "name", "field_names"}, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String name = c.getString(1).trim();
+                    String[] has = c.getString(2).split("\u001f", -1);
+                    boolean exact = name.equalsIgnoreCase("Lapis");
+                    if (!name.toLowerCase(Locale.ROOT).contains("lapis") || (type != null && !exact) || !Arrays.asList(has).containsAll(Arrays.asList("Expression", "MainDefinition"))) continue;
+                    type = c.getString(0);
+                    labels = has;
+                    if (exact) break;
+                }
+            }
+            if (type == null) throw new LocalServer.Refused("AnkiDroid has no note type named Lapis. Add it in Anki on your PC, sync, then try again.");
+            String same = Vocab.search(deckName, false) + " " + Vocab.field("Expression", fields.getString("Expression")) + " " + Vocab.field("ExpressionReading", fields.getString("ExpressionReading"));
+            try (Cursor c = screen.getContentResolver().query(NOTES, new String[] {"_id"}, same, null, null)) {
+                if (c != null && c.moveToFirst()) return new JSONObject().put("had", true);
+            }
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < labels.length; i++) all.append(i == 0 ? "" : "\u001f").append(fields.optString(labels[i]).replace("\u001f", ""));
+            ContentValues v = new ContentValues();
+            v.put("mid", Long.parseLong(type));
+            v.put("flds", all.toString());
+            note = screen.getContentResolver().insert(NOTES, v);
+            // A new card starts in the note type's own deck, so it still has to move.
+            int moved = 0;
+            if (note != null) try (Cursor c = screen.getContentResolver().query(Uri.withAppendedPath(note, "cards"), new String[] {"ord"}, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    ContentValues to = new ContentValues();
+                    to.put("deck_id", deck);
+                    moved += screen.getContentResolver().update(card(note.getLastPathSegment(), c.getString(0)), to, null, null);
+                }
+            }
+            if (moved == 0) throw new LocalServer.Refused("AnkiDroid didn't save that word. Try again.");
+            done = true;
+        } catch (RuntimeException e) {
+            throw trouble(e);
+        } finally {
+            // Not half a word in the wrong deck.
+            if (note != null && !done) try { screen.getContentResolver().delete(note, null, null); } catch (RuntimeException e) { /* AnkiDroid is gone */ }
         }
         return new JSONObject();
     }

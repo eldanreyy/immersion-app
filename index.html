@@ -27,6 +27,8 @@
   <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h9.200a3 3 0 0 1 5.600 0H20v2h-1.200a3 3 0 0 1-5.600 0H4zM4 16h1.200a3 3 0 0 1 5.600 0H20v2h-9.200a3 3 0 0 1-5.600 0H4z"/></symbol>
   <symbol id="i-loop" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></symbol>
   <symbol id="i-sync" viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 0 1 5.300 8.800l1.460 1.460A8 8 0 0 0 12 4zm0 14a6 6 0 0 1-5.300-8.800L5.240 7.740A8 8 0 0 0 12 20v3l4-4-4-4z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M12 2.500a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM2.500 21.500c0-4.500 4.300-7.200 9.500-7.200s9.500 2.700 9.500 7.200z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.140 12.940a7.100 7.100 0 0 0 0-1.880l2.030-1.580a.5.5 0 0 0 .12-.61l-1.920-3.320a.5.5 0 0 0-.59-.22l-2.390.96a7 7 0 0 0-1.620-.94l-.36-2.540a.5.5 0 0 0-.48-.41h-3.840a.5.5 0 0 0-.47.41l-.36 2.540a7.300 7.300 0 0 0-1.620.94l-2.390-.96a.5.5 0 0 0-.59.22L2.740 8.870a.5.5 0 0 0 .12.61l2.030 1.580a7.300 7.300 0 0 0 0 1.880l-2.030 1.580a.5.5 0 0 0-.12.61l1.920 3.320c.12.22.37.29.59.22l2.390-.96c.5.38 1.030.7 1.620.94l.36 2.540c.05.24.24.41.48.41h3.840c.24 0 .44-.17.47-.41l.36-2.540a7.300 7.300 0 0 0 1.620-.94l2.390.96c.22.08.47 0 .59-.22l1.920-3.320a.5.5 0 0 0-.12-.61zM12 15.600a3.600 3.600 0 1 1 0-7.200 3.600 3.600 0 0 1 0 7.200z"/></symbol>
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></symbol>
   <symbol id="i-cut" viewBox="0 0 24 24"><path d="M9.640 7.640A4 4 0 1 0 7.640 9.640L10 12l-2.360 2.360a4 4 0 1 0 2 2L12 14l7 7h3v-1zM6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 12a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM19 3l-6 6 2 2 7-7V3z"/></symbol>
 </svg>
@@ -38,7 +40,6 @@
     <button data-tab="vocabs">VOCABS</button>
     <button data-tab="listening">LISTENING</button>
     <button data-tab="shadowing">SHADOWING</button>
-    <button id="watchBtn">Watch</button>
   </div>
   <div class="time" aria-hidden="true"><i id="bar"></i></div>
 
@@ -81,7 +82,7 @@
       <div id="dlNow" hidden><b id="dlName"></b><p id="dlStage" role="status"></p><progress id="dlBar" max="100"></progress>
         <p class="soft">Keep the app open until it's done.</p><button class="chip" id="dlStop">Cancel</button></div>
       <p id="dlMsg" role="alert"></p>
-      <ul id="films"></ul>
+      <ul id="films" class="films"></ul>
       <p id="noFilms">Your YouTube videos will be listed here.</p>
       <div id="dlBox" hidden><h2>Downloaded on this phone</h2><ul id="dlList"></ul></div>
       <div id="clipsBox" hidden><h2>Clips</h2><ul id="clipList"></ul></div>
@@ -90,6 +91,12 @@
         <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
         <p class="soft">It also becomes the audio you practice with.</p></details>
     </div>
+  </section>
+
+  <section class="panel" id="p-profile" hidden aria-label="Profile">
+    <button id="gearBtn" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+    <h1>Profile</h1>
+    <p class="soft">Your stats will be here later.</p>
   </section>
 
   <section class="panel" id="p-lines" hidden aria-label="Lines">
@@ -130,8 +137,11 @@
     <p class="soft">In a review, <b>swipe up</b> for Got it: the line moves up one box and leaves the feed. <b>Swipe left</b> for Again: it goes back to box 1. Opening a line from Lines is for browsing, so only swiping left counts there. Higher boxes come back less often. A line moves up at most once a day.</p>
   </section>
 
-  <section class="panel" id="p-set" hidden aria-label="Video and settings">
-    <h1>Video</h1>
+  <section class="panel" id="p-set" hidden aria-label="Settings">
+    <button class="chip" id="setBack">← Profile</button>
+    <h1>Settings</h1>
+    <h2>Practice line by line</h2>
+    <div class="row"><button class="chip" data-go="lines">Lines</button><button class="chip" data-go="boxes">Boxes</button><button class="chip" data-go="add">Add a script</button><button class="chip" data-go="vocab" id="vocTab" hidden>Mature words</button></div>
     <div id="setBox">
     <label class="field">Practicing<select id="setSel"></select></label>
     <p id="srcState"></p>
@@ -185,18 +195,44 @@
     <div id="updates"></div>
   </section>
 
-  <dialog id="dict" aria-label="Dictionary"><div class="sheet">
-    <div class="dictBar"><button id="dictBack" hidden>← Back</button><b id="dictFor" lang="ja"></b><button id="dictShut" aria-label="Close">×</button></div>
+  <dialog id="dict" class="sheetBox" aria-label="Dictionary"><div class="sheet">
+    <div class="dictBar"><button id="dictBack" hidden>← Back</button><b id="dictFor" lang="ja"></b><button id="dictShut" class="shut" aria-label="Close">×</button></div>
     <div id="dictBody" tabindex="-1"></div>
+  </div></dialog>
+  <dialog id="plus" class="sheetBox" aria-labelledby="plusFor"><div class="sheet">
+    <div class="dictBar"><button id="plusBack" hidden>← Back</button><b id="plusFor"></b><button id="plusShut" class="shut" aria-label="Close">×</button></div>
+    <div id="plusBody" tabindex="-1">
+      <div data-view="menu" class="menu">
+        <button data-to="new"><svg aria-hidden="true"><use href="#i-play"/></svg><span>New video<small>Get one from YouTube</small></span></button>
+        <button data-to="mine"><svg aria-hidden="true"><use href="#i-list"/></svg><span>My videos<small>Go on where you stopped</small></span></button>
+        <button data-to="word"><svg aria-hidden="true"><use href="#i-voc"/></svg><span>Add a word<small>Look it up and save it to VOCABS</small></span></button>
+      </div>
+      <div data-view="new" hidden>
+        <form id="newForm"><label class="field">YouTube link<input id="newUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…"></label>
+          <button id="newGo" class="main">Download</button></form>
+        <div id="newNow" hidden><b id="newTitle"></b><p id="newStage" role="status"></p><progress id="newBar" max="100"></progress>
+          <p class="soft">It opens here when it's done. If you close this, you'll find it in My videos. Keep the app open.</p><button class="chip" id="newStop">Cancel</button></div>
+        <p id="newMsg" role="status"></p>
+      </div>
+      <div data-view="mine" hidden>
+        <p class="soft" id="mineMsg"></p>
+        <ul id="mine" class="films"></ul>
+        <button class="chip" id="allBtn">YouTube list and clips</button>
+      </div>
+      <div data-view="word" hidden>
+        <form id="wordForm"><label class="field">Word<input id="wordIn" type="text" lang="ja" autocomplete="off" autocapitalize="off" enterkeyhint="search"></label>
+          <label class="field">Sentence (optional)<input id="wordSaid" type="text" lang="ja" autocomplete="off"></label>
+          <button class="main">Look up</button></form>
+        <p id="wordMsg" role="status"></p>
+        <div id="wordHits"></div>
+      </div>
+    </div>
   </div></dialog>
   <div id="toast" role="status"><span></span><button hidden>Undo</button></div>
   <nav aria-label="Main">
     <button data-p="cards"><svg><use href="#i-home"/></svg>Home</button>
-    <button data-p="lines"><svg><use href="#i-list"/></svg>Lines</button>
-    <button data-p="add" class="plus" aria-label="Add a video"><b>+</b></button>
-    <button data-p="boxes"><svg><use href="#i-box"/></svg>Boxes</button>
-    <button data-p="vocab" id="vocTab" hidden><svg><use href="#i-voc"/></svg>Vocabs</button>
-    <button data-p="set"><svg><use href="#i-set"/></svg>Video</button>
+    <button id="plusBtn" class="plus" aria-label="Add" aria-haspopup="dialog"><b>+</b></button>
+    <button data-p="profile"><svg><use href="#i-user"/></svg>Profile</button>
   </nav>
 </div>
 

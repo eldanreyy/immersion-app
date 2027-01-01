@@ -23,6 +23,9 @@ final class Vocab {
         return "\"deck:" + deck.replaceAll("([\\\\\"*_])", "\\\\$1") + "\"" + (mature ? " prop:ivl>=" + MATURE : "");
     }
 
+    /** Notes with exactly this text in a field. */
+    static String field(String name, String text) { return "\"" + name + ":" + text.replaceAll("([\\\\\"*_])", "\\\\$1") + "\""; }
+
     /** Whether this is the VOCABS deck, also when it is inside another deck. */
     static boolean isDeck(String name) {
         return name.substring(name.lastIndexOf("::") + 2 - (name.contains("::") ? 0 : 1)).trim().equalsIgnoreCase(DECK);

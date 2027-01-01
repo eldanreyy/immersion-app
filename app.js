@@ -484,6 +484,7 @@ function drawWords(L,name){
   $('dictBody').replaceChildren(...L.length?L.map(drawWord):[h('p','soft','No entry was found.')]);
 }
 async function follow(word){
+  if(view==='word'){$('wordIn').value=word;$('plusBody').scrollTop=0;findTyped();return}
   const turn=++lookups,L=await findWords(word,0,true).catch(()=>[]),b=$('dictBody');if(turn!==lookups||!$('dict').open)return;
   trail.push({name:b.dataset.name,nodes:[...b.childNodes],top:b.scrollTop});drawWords(L,word);b.scrollTop=0;
 }
@@ -505,11 +506,14 @@ function drawWord(o){
   for(const d of o.defs){
     if(d.d!==last&&dicts.filter(x=>x.ready&&x.words).length>1)s.append(h('div','from',name(d.d)));last=d.d;
     const b=h('div','def');if(d.tags)b.append(h('div','tags',d.tags));
-    const plain=d.gloss.filter(g=>typeof g==='string'||g.type==='text').map(g=>g.text??g),rich=d.gloss.filter(g=>g.type==='structured-content');
-    if(plain.length>1){const ul=h('ul');for(const g of plain)ul.append(h('li','',g));b.append(ul)}else if(plain.length)b.append(h('div','plain',plain[0]));
-    for(const g of rich)b.append(rendered(g.content));s.append(b);
+    drawGloss(d,b);s.append(b);
   }
   return s;
+}
+function drawGloss(d,b){
+  const plain=d.gloss.filter(g=>typeof g==='string'||g.type==='text').map(g=>g.text??g),rich=d.gloss.filter(g=>g.type==='structured-content');
+  if(plain.length>1){const ul=h('ul');for(const g of plain)ul.append(h('li','',g));b.append(ul)}else if(plain.length)b.append(h('div','plain',plain[0]));
+  for(const g of rich)b.append(rendered(g.content));
 }
 /* The reading with a line over its high part, which ends where the pitch drops, and Yomitan's number for it. */
 function pitch(reading,at){
@@ -601,8 +605,20 @@ function activate(i){
 $('feed').addEventListener('scroll',()=>{const f=$('feed');const h=f.lastElementChild?.getBoundingClientRect().height;if(!h)return;const i=Math.round(f.scrollTop/h);if(Math.abs(f.scrollTop-i*h)<h*.3)activate(Math.min(i,feed.length))},{passive:true});
 new ResizeObserver(()=>{const f=$('feed');if(f.children[at])f.scrollTo({top:f.children[at].offsetTop,behavior:'instant'})}).observe($('feed'));
 function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(panel===HOME&&S.home!==b.dataset.tab)sync();S.home=b.dataset.tab;persist();if(panel===HOME){drawTabs();openCards()}else openPanel(HOME)});
-function drawTabs(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',panel===HOME&&b.dataset.tab===S.home));$('watchBtn').setAttribute('aria-pressed',panel==='watch')}
+function goTab(t){if(panel===HOME&&S.home!==t)sync();S.home=t;persist();if(panel===HOME){drawTabs();openCards()}else openPanel(HOME)}
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>goTab(b.dataset.tab));
+/* Swiping sideways goes to the tab beside it. On a card, left means Again, so there only right does; the bar with the tabs takes both.
+   touchmove keeps the browser from going back a page. With touch-action instead, Chrome sometimes ignores a tap right after a quick swipe. */
+function turnTab(d){const L=Object.keys(TABS),t=L[L.indexOf(S.home)+d];if(t)goTab(t)}
+{
+  let d=null;
+  for(const e of [$('p-cards'),$('tabs')]){
+    e.addEventListener('touchstart',e=>{const t=e.touches[0];d=e.touches.length===1?{x:t.clientX,y:t.clientY}:null},{passive:true});
+    e.addEventListener('touchmove',e=>{const t=e.touches[0];if(d&&panel===HOME&&Math.abs(t.clientX-d.x)>Math.abs(t.clientY-d.y)&&e.cancelable)e.preventDefault()},{passive:false});
+    e.addEventListener('touchend',e=>{if(!d)return;const t=e.changedTouches[0],x=t.clientX-d.x,y=t.clientY-d.y;d=null;if(panel===HOME&&Math.abs(x)>50&&Math.abs(x)>1.3*Math.abs(y))turnTab(x<0?1:-1)});
+  }
+}
+function drawTabs(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',panel===HOME&&b.dataset.tab===S.home))}
 
 /* ---- cards from AnkiDroid ---- */
 /* The home screen: due cards of an Anki deck, one per screen. VOCABS and LISTENING differ only in their deck. SHADOWING is still empty.
@@ -662,18 +678,18 @@ function inCard(){
     if(a.dataset.sound)say({sound:decodeURIComponent(a.dataset.sound)});else if(/^https:/.test(a.getAttribute('href')||''))say({link:a.href});
   },true);
   /* Swiping up scrolls a long card first. It counts once the end is on screen when the swipe starts. */
-  const rooms=(el,down)=>{
+  const rooms=(el,down,back)=>{
     const root=document.scrollingElement;
     for(;el;el=el.parentElement){
       const s=getComputedStyle(el),scrolls=x=>el===root||/auto|scroll/.test(x);
-      if(down?scrolls(s.overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>3:el!==root&&scrolls(s.overflowX)&&el.scrollWidth-el.clientWidth-el.scrollLeft>3)return true;
+      if(down?scrolls(s.overflowY)&&el.scrollHeight-el.clientHeight-el.scrollTop>3:el!==root&&scrolls(s.overflowX)&&(back?el.scrollLeft>3:el.scrollWidth-el.clientWidth-el.scrollLeft>3))return true;
     }
     return false;
   };
   let s=null,tap=null;
   document.addEventListener('touchstart',e=>{
     if(e.touches.length>1){s=tap=null;return}
-    const t=e.touches[0];s={x:t.clientX,y:t.clientY,at:e.timeStamp,down:rooms(e.target,true),wide:rooms(e.target,false)};
+    const t=e.touches[0];s={x:t.clientX,y:t.clientY,at:e.timeStamp,down:rooms(e.target,true),wide:rooms(e.target,false),back:rooms(e.target,false,true)};
   },{passive:true});
   document.addEventListener('touchcancel',()=>{s=null});
   document.addEventListener('touchend',e=>{
@@ -684,7 +700,7 @@ function inCard(){
       else tap={x:t.clientX,y:t.clientY,at:e.timeStamp};
       return;
     }
-    tap=null;if(-y>70&&-y>1.3*Math.abs(x)&&!o.down)say({swipe:'up'});else if(-x>70&&-x>1.3*Math.abs(y)&&!o.wide)say({swipe:'left'});
+    tap=null;if(-y>70&&-y>1.3*Math.abs(x)&&!o.down)say({swipe:'up'});else if(-x>70&&-x>1.3*Math.abs(y)&&!o.wide)say({swipe:'left'});else if(x>70&&x>1.3*Math.abs(y)&&!o.back)say({swipe:'right'});
   },{passive:true});
 }
 addEventListener('message',e=>{
@@ -693,7 +709,7 @@ addEventListener('message',e=>{
   if(m.ready)while($('deckCard').firstChild!==c.frame)$('deckCard').firstChild.remove();
   if(typeof m.sound==='string')playCard([m.sound]);
   if(typeof m.link==='string'&&m.link.startsWith('https:'))location.href=m.link; /* MainActivity opens it in the browser */
-  if(cardBusy)return;
+  if(cardBusy)return;if(m.swipe==='right'){turnTab(-1);return}
   if(!c.open){if(m.twice||m.swipe){c.open=true;side(c.back)}}
   else if(m.swipe)rateCard(m.swipe==='up');
 });
@@ -708,10 +724,10 @@ async function rateCard(good){
 }
 function hush(){cardAudio?.pause();cardAudio=null}
 async function playCard(files){
-  hush();if(!files.length||panel!==HOME||document.hidden)return;const a=cardAudio=new Audio(),c=face;
+  hush();if(!files.length||panel!==HOME||document.hidden||$('plus').open)return;const a=cardAudio=new Audio(),c=face;
   for(const n of files){
     await new Promise(next=>{
-      a.onended=next;a.onerror=()=>{status(c.folder?'The sound '+n+' isn\'t in the media folder.':'To hear sounds and see pictures, choose AnkiDroid\'s media folder under Video.');next()};
+      a.onended=next;a.onerror=()=>{status(c.folder?'The sound '+n+' isn\'t in the media folder.':'To hear sounds and see pictures, choose AnkiDroid\'s media folder in Settings.');next()};
       a.src=c.files.slice(1)+encodeURIComponent(n);a.play().catch(()=>{});
     });
     if(cardAudio!==a)return;
@@ -719,11 +735,11 @@ async function playCard(files){
 }
 
 /* ---- sync with AnkiWeb ---- */
-/* AnkiDroid does the sync. It only takes the request and never says how the sync ended. S.unsynced counts the ratings since the
+/* AnkiDroid does the sync. It only takes the request and never says how the sync ended. S.unsynced counts the ratings and new words since the
    last request and S.syncAt is its time. AnkiDroid ignores requests that come too soon, so those aren't sent. */
 const SYNC_GAP=3e5;
 let syncing=false;
-function drawSync(){const n=S.unsynced||0,b=$('syncBtn');b.classList.toggle('due',n>0);b.setAttribute('aria-label','Sync AnkiDroid. '+(n?many(n,'rating')+' not synced':'Everything is synced'))}
+function drawSync(){const n=S.unsynced||0,b=$('syncBtn');b.classList.toggle('due',n>0);b.setAttribute('aria-label','Sync AnkiDroid. '+(n?many(n,'change')+' not synced':'Everything is synced'))}
 async function sync(byHand){
   if(!droid||!srv||syncing||!byHand&&(!S.unsynced||document.hidden))return;
   const gone=Date.now()-(S.syncAt||0),n=S.unsynced||0;
@@ -737,25 +753,30 @@ $('syncBtn').onclick=()=>sync(true);$('syncBtn').hidden=!droid;$('tabs').classLi
 /* ---- other screens ---- */
 const HOME='cards';
 let panel=HOME,leaving=0;
+/* Where the phone's Back button leads, if not to HOME. */
+const UP={set:'profile',updates:'set',lines:'set',boxes:'set',add:'set',vocab:'set'};
 /* '' is the feed of lines. HOME is where the phone's Back button ends, so every other screen has a history entry. */
 const deeper=()=>{if(panel!==HOME&&!history.state?.p)try{history.pushState({p:1},'')}catch(e){}};
-function openPanel(p,fromBack){
+/* first is the video Watch opens with. */
+function openPanel(p,fromBack,first){
   if(p===panel){if(!p)show(0);return}
   /* Closes right away: YouTube's player can add history entries, and then going back wouldn't reach this page. */
   if(p===HOME&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
-  if(panel===HOME)sync();closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!['',HOME,'watch'].includes(p);drawTabs();
+  if(panel===HOME)sync();closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('feed').inert=!!p;$('tabs').inert=!['',HOME].includes(p);drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
-  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===({watch:HOME,'':'lines'}[p]??p)));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel();else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
+  document.querySelectorAll('nav [data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(UP[p]?'profile':p)));
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel(first);else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
-  if($('dict').open){$('dict').close();return}
+  for(const d of [$('dict'),$('plus')])if(d.open){d.close();return}
   if(Date.now()-shutAt<1000){shutAt=0;deeper();return}
   const mine=Date.now()-leaving<1000,big=!mine&&full;leaving=0;if(big)setFull(false);
-  if(mine||big)deeper();else if(panel!==HOME)openPanel(HOME,true);
+  if(mine||big)deeper();else if(panel!==HOME)openPanel(UP[panel]||HOME,true);
 });
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
+document.querySelectorAll('nav [data-p]').forEach(b=>b.onclick=()=>openPanel(b.dataset.p));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>openPanel(b.dataset.go));
+$('gearBtn').onclick=()=>{openPanel('set');$('p-set').scrollTop=0};$('setBack').onclick=()=>openPanel('profile');
 function drawList(){
   const ul=$('list');ul.textContent='';drawChips();
   for(const l of vis()){
@@ -975,7 +996,7 @@ function drawLib(){
 }
 /* The list, in place of whatever was playing. */
 function showLib(){
-  closeWatch();reel=[];rat=-1;$('reel').textContent='';$('reel').hidden=true;$('library').hidden=false;$('library').scrollTop=0;$('app').classList.add('list');
+  closeWatch();reel=[];rat=-1;$('reel').textContent='';$('reel').hidden=true;$('library').hidden=false;$('library').scrollTop=0;
   $('filmMsg').textContent='';$('filmBox').hidden=!sets[S.set];$('backBtn').hidden=!reelVideos().length;fit();drawLib();lookAll();openDl().then(()=>{if(listOpen())$('backBtn').hidden=!reelVideos().length});
 }
 /* The videos to swipe through. Ones known not to play are only in the list. */
@@ -993,7 +1014,7 @@ async function showReel(first){
   const V=first?.clip?dl.clips.map(c=>({clip:c.name,title:c.title})):reelVideos(),want=first?keyOf(first):S.seen;
   let i=V.findIndex(v=>keyOf(v)===want);if(i<0&&first){V.unshift(first);i=0}
   if(!V.length){showLib();return}
-  reel=V.map(v=>({v}));rat=-1;$('library').hidden=true;$('app').classList.remove('list');const f=$('reel');f.hidden=false;fit();
+  reel=V.map(v=>({v}));rat=-1;$('library').hidden=true;const f=$('reel');f.hidden=false;fit();
   const end=h('section','card end'),again=h('button','main','Back to the first one'),list=h('button','chip','See the list');again.onclick=()=>roll(0,true);list.onclick=showLib;
   end.append(h('h2','','That\'s all of them'),h('p','','Add more YouTube links in the list.'),again,list);
   f.replaceChildren(...reel.map(filmCard),end);roll(Math.max(0,i),true);
@@ -1028,14 +1049,17 @@ function readDl(redraw){
   if(old.now&&!dl.now&&dl.videos.some(d=>d.id===old.now.id))status('Downloaded.');
   if(listOpen()){if(redraw||old.now?.id!==dl.now?.id||old.cutting!==dl.cutting)drawLib();else drawNow()}
   if(loading)dlT=setTimeout(readDl,700);
+  drawNew();
 }
 function download(id){
   const no=droid.download(pass,'https://www.youtube.com/watch?v='+id);if(no)status(no);readDl(true);if(!no)$('dlNow').scrollIntoView({block:'center'});
 }
 function drawNow(){
-  const n=dl.now,b=$('dlBar');$('dlNow').hidden=!n;$('dlMsg').textContent=dl.problem||'';if(!n)return;
-  $('dlName').textContent=n.title||S.lib.find(v=>v.id===n.id)?.title||'YouTube video '+n.id;
-  $('dlStage').textContent=n.stage+(n.percent>=0?' '+Math.floor(n.percent)+'%':'');if(n.percent>=0)b.value=n.percent;else b.removeAttribute('value');
+  const n=dl.now;$('dlNow').hidden=!n;$('dlMsg').textContent=dl.problem||'';if(n)drawJob(n,$('dlName'),$('dlStage'),$('dlBar'));
+}
+function drawJob(n,name,stage,b){
+  name.textContent=n.title||library().find(v=>v.id===n.id)?.title||'YouTube video '+n.id;
+  stage.textContent=n.stage+(n.percent>=0?' '+Math.floor(n.percent)+'%':'');if(n.percent>=0)b.value=n.percent;else b.removeAttribute('value');
 }
 function drawDl(){
   drawNow();$('dlBox').hidden=!dl.videos.length;
@@ -1209,7 +1233,6 @@ addEventListener('message',e=>{
   if(m.info?.duration)f.len=m.info.duration;
   if(f.began&&m.info?.currentTime!=null&&!(Date.now()-f.moved<500))f.t=m.info.currentTime;
 });
-$('watchBtn').onclick=()=>{if(listOpen())showReel();else openPanel('watch')};
 $('backBtn').onclick=()=>showReel();$('listBtn').onclick=showLib;
 $('filmUrl').oninput=async e=>{
   const id=ytId(e.target.value),msg=$('filmMsg');if(!id){msg.textContent=e.target.value.trim()?'That doesn\'t look like a YouTube video link.':'';return}
@@ -1229,6 +1252,129 @@ $('fullBtn').hidden=droid?!droid.fullscreen:!document.fullscreenEnabled;
 $('fullBtn').onclick=()=>droid?setFull(!full):document.fullscreenElement?document.exitFullscreen():$('p-watch').requestFullscreen().catch(()=>status('The browser didn\'t allow full screen.'));
 document.addEventListener('fullscreenchange',fit);
 addEventListener('pagehide',()=>{if(film)persist()});
+
+/* ---- the Plus button ---- */
+/* One sheet with four views: the menu, a new video, the downloaded videos and adding a word. view is the one on screen, or ''.
+   opening is the video that opens in Watch once it is downloaded, as long as the sheet still shows it. */
+const VIEWS={menu:'Add',new:'New video',mine:'My videos',word:'Add a word'};
+let view='',opening='',added=false,finding=0;
+$('plusBtn').onclick=()=>{
+  stopRec();stop();hush();pauseWatch();showView('menu');
+  try{history.pushState({p:panel,d:1},'')}catch(e){}
+  $('plus').showModal();
+};
+$('plusShut').onclick=()=>$('plus').close();$('plusBack').onclick=()=>showView('menu');
+$('plus').onclick=e=>{if(e.target===$('plus'))$('plus').close()};
+$('plus').onclose=()=>{
+  finding++;view=opening='';if(history.state?.d){shutAt=Date.now();history.back()}
+  /* A saved word may be the first card that is due. */
+  if(added&&panel===HOME&&!face)openCards();added=false;
+};
+document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>showView(b.dataset.to));
+async function showView(v){
+  view=v;opening='';$('plusFor').textContent=VIEWS[v];$('plusBack').hidden=v==='menu';$('newMsg').textContent=$('wordMsg').textContent='';
+  document.querySelectorAll('[data-view]').forEach(e=>e.hidden=e.dataset.view!==v);$('plusBody').scrollTop=0;
+  if(v==='word')$('wordIn').focus();if(v!=='new'&&v!=='mine')return;
+  if(v==='new'){$('newUrl').value='';$('newGo').textContent=droid?'Download':'Watch'}
+  await openDl();if(view!==v)return;if(v==='mine'){drawMine();return}
+  drawNew();if(dl.now)return;const t=await copied();if(view==='new'&&!$('newUrl').value&&/youtu\.?be/.test(t)&&ytId(t))$('newUrl').value=t.trim();
+}
+/* On the phone, WebView can't read the clipboard, so the app does. It only passes on YouTube links. */
+async function copied(){try{return(droid?droid.copiedLink(pass):await navigator.clipboard.readText())||''}catch(e){return''}}
+function openVideo(v){
+  const first=v.id&&library().find(x=>x.id===v.id)||v;$('plus').close();if(panel==='watch')showReel(first);else openPanel('watch',false,first);
+}
+$('newForm').onsubmit=async e=>{
+  e.preventDefault();const id=ytId($('newUrl').value),msg=$('newMsg'),b=$('newGo');if(b.disabled)return;
+  if(!id){msg.textContent='That doesn\'t look like a YouTube video link.';return}
+  const have=dl.videos.find(d=>d.id===id);if(have){openVideo(have);return}
+  /* Watch doesn't play videos without Japanese subtitles, so those aren't downloaded. If YouTube doesn't tell, yt-dlp still tries. */
+  const old=library().find(v=>v.id===id),v=old||{id,at:Date.now()};let no='';b.disabled=true;msg.textContent='Looking for Japanese subtitles…';
+  try{await look(v);if(v.ja!=='yes')no=v.ja==='auto'?'This video only has auto-generated Japanese subtitles, so Watch can\'t play it.':'This video has no Japanese subtitles, so Watch can\'t play it.'}catch(x){if(!droid)no=why(x)}
+  b.disabled=false;msg.textContent=no;if(no)return;if(!library().some(x=>x.id===id))library().unshift(v);persist();
+  if(!droid){if(view==='new')openVideo(v);return}
+  msg.textContent=droid.download(pass,'https://www.youtube.com/watch?v='+id);readDl(true);
+};
+$('newStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
+/* Runs each time the page has asked how far the download is. */
+function drawNew(){
+  if(view!=='new')return;const n=dl.now;$('newForm').hidden=!!n;$('newNow').hidden=!n;
+  if(n){opening=n.id;drawJob(n,$('newTitle'),$('newStage'),$('newBar'));return}
+  if(!opening||document.hidden)return;
+  const d=dl.videos.find(d=>d.id===opening);opening='';if(d)openVideo(d);else $('newMsg').textContent=dl.problem||'';
+}
+/* The downloaded videos. Without the Android app, the ones Watch can play. */
+function drawMine(){
+  const L=droid?dl.videos:reelVideos();
+  $('mineMsg').textContent=!L.length?(droid?'No downloaded videos yet. Get one with New video.':'No videos yet. Add one with New video.'):droid?'Tap to go on watching. Hold a video to delete it.':'Tap to go on watching.';
+  $('mine').replaceChildren(...L.map(v=>{
+    const li=h('li'),b=h('button','go'),t=h('span','t',nameOf(v)),len=v.length||v.len,at=S.watch[v.own?S.set:'yt:'+v.id]||0;
+    const none=()=>{const e=h('span','no');e.append(icon('play'));return e};let p=none();
+    if(v.id){p=h('img');p.alt='';p.loading='lazy';p.draggable=false;p.onerror=()=>p.replaceWith(none());p.src='https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg'}
+    t.append(h('small','',[len&&long(len),at>5?'Stopped at '+long(at):'Not started',droid&&!v.ja&&'No Japanese subtitles'].filter(Boolean).join(' · ')));
+    b.append(p,t);b.onclick=()=>openVideo(v);li.append(b);
+    if(droid)held(b,()=>{
+      const yes=h('button','chip','Delete'),no=h('button','chip','Keep');no.onclick=drawMine;
+      yes.onclick=()=>{if(film?.id===v.id)closeWatch();droid.removeDownload(pass,v.id);readDl(true);drawMine()};
+      li.replaceChildren(h('span','t','Delete “'+nameOf(v)+'” from this phone?'),yes,no);
+    });
+    return li;
+  }));
+}
+/* A long press, or a right click. */
+function held(b,go){
+  let t=null,x=0,y=0;const no=()=>{clearTimeout(t);t=null};
+  b.onpointerdown=e=>{no();if(e.button)return;x=e.clientX;y=e.clientY;t=setTimeout(go,500)};
+  b.onpointermove=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>10)no()};b.onpointerup=b.onpointercancel=b.onpointerleave=no;
+  b.oncontextmenu=e=>{e.preventDefault();no();if(b.isConnected)go()};
+}
+$('allBtn').onclick=()=>{$('plus').close();if(panel!=='watch')openPanel('watch');showLib()};
+
+/* Adding a word: the same search as a tap on a word in Watch. */
+$('wordForm').onsubmit=e=>{e.preventDefault();$('wordIn').blur();$('wordSaid').blur();findTyped()};
+async function findTyped(){
+  const t=$('wordIn').value.trim(),box=$('wordHits'),my=++finding;$('wordMsg').textContent='';if(!t)return;
+  if(!wordDicts().length){const b=h('button','chip','Open Settings');b.onclick=()=>{$('plus').close();openPanel('set');$('dicts').scrollIntoView()};box.replaceChildren(h('p','','Add a dictionary in Settings first.'),b);return}
+  let L;try{L=await findWords(t,0,true);if(!L.length)L=await findWords(t)}catch(e){if(my===finding)$('wordMsg').textContent='The dictionary couldn\'t be read.';return}
+  if(my!==finding)return;
+  box.replaceChildren(...L.length?L.map(o=>{const s=drawWord(o),b=h('button','chip save','Save to VOCABS');b.onclick=()=>saveWord(o,t,b);s.querySelector('.headword').after(b);return s}):[h('p','soft','No entry was found.')]);
+}
+async function saveWord(o,typed,b){
+  const msg=$('wordMsg');msg.textContent='';if(!droid||!srv){msg.textContent='Words are saved in AnkiDroid, so this works only in the Android app.';return}
+  b.disabled=true;b.textContent='Saving…';
+  try{
+    const d=S.decks?.vocabs||deckFor('vocabs',(await ask('anki/decks')).decks);if(!d)throw new Error('Choose the VOCABS deck in Settings first.');
+    const x=await ask('anki/add','PUT',JSON.stringify({deck:d.id,fields:lapis(o,typed,$('wordSaid').value.trim())}));
+    b.textContent=(x.had?'Already in ':'Saved to ')+d.name;if(x.had)return;
+    /* The next start of the word list finds the new word. */
+    added=true;wordsAt=0;$('wordSaid').value='';S.unsynced=(S.unsynced||0)+1;persist();drawSync();
+  }catch(e){b.disabled=false;b.textContent='Save to VOCABS';msg.textContent=why(e);$('plusBody').scrollTop=0}
+}
+/* The fields of a Lapis note, filled the way Lapis asks Yomitan to: the first dictionary, then all of them. */
+function lapis(o,typed,said){
+  const f={Expression:o.word,ExpressionReading:o.reading,ExpressionFurigana:furigana(o.word,o.reading),MainDefinition:defHtml(o.defs.filter(d=>d.d===o.defs[0].d)),Glossary:defHtml(o.defs)};
+  if(said){const p=h('p'),w=[typed,o.word].find(w=>said.includes(w)),i=w?said.indexOf(w):0;if(w)p.append(said.slice(0,i),h('b','',w),said.slice(i+w.length));else p.textContent=said;f.Sentence=p.innerHTML}
+  return f;
+}
+/* Anki's furigana, " 取[と]り 扱[あつか]い", without the first space. */
+function furigana(word,reading){
+  if(hira(word)===hira(reading))return word;
+  const parts=word.match(/[ぁ-ゖァ-ヺー]+|[^ぁ-ゖァ-ヺー]+/g),kana=x=>/^[ぁ-ゖァ-ヺー]/.test(x);
+  const m=hira(reading).match(new RegExp('^'+parts.map(x=>kana(x)?'('+hira(x)+')':'(.+?)').join('')+'$'));if(!m)return word+'['+reading+']';
+  let at=0;return parts.map((x,i)=>{const r=reading.slice(at,at+=m[i+1].length);return kana(x)?x:(i?' ':'')+x+'['+r+']'}).join('');
+}
+/* Like Yomitan's own export, so that Lapis and the card's CSS know it. Tags get a little style, as cards lack this app's. */
+function defHtml(defs){
+  const box=h('div','yomitan-glossary'),ol=h('ol');box.style.textAlign='left';box.append(ol);
+  for(const d of defs){
+    const li=h('li'),title=dicts.find(x=>x.id===d.d)?.title||'';li.dataset.dictionary=title;li.append(h('i','','('+[d.tags,title].filter(Boolean).join(', ')+')'),' ');drawGloss(d,li);ol.append(li);
+  }
+  box.querySelectorAll('[data-content=attribution-footnote]').forEach(e=>e.remove());
+  box.querySelectorAll('a:not([target])').forEach(a=>a.replaceWith(...a.childNodes));
+  box.querySelectorAll('[data-class=tag]').forEach(e=>{e.style.marginRight='.4em';e.style.fontSize='.8em';e.style.opacity='.75'});
+  box.querySelectorAll('[data-class],[data-content]').forEach(e=>{for(const k of ['class','content'])if(e.dataset[k]){e.setAttribute('data-sc-'+k,e.dataset[k]);delete e.dataset[k]}});
+  return box.outerHTML;
+}
 
 /* ---- import ---- */
 function tsec(x){const p=x.split('.').map(Number);if(p.length!==4||p.some(isNaN))return null;return p[0]*3600+p[1]*60+p[2]+p[3]/1000}
@@ -1326,7 +1472,7 @@ async function loadStored(){
   }
 }
 /* ---- to the phone ---- */
-/* The PC packs a video into one .zip in OneDrive: info.json {id, name, yt, set, audio} and its files. The phone adds it under "+".
+/* The PC packs a video into one .zip in OneDrive: info.json {id, name, yt, set, audio} and its files. The phone adds it under Settings > Add a script.
    It keeps its id, so adding it again updates it and its boxes stay. */
 /* Never the same twice, even when two devices add something at once. */
 const stamp=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -1364,7 +1510,7 @@ async function zipPart(f,{at,size}){
 }
 /* A video from server.py, which doesn't compress the files. */
 async function unzip(f){
-  const all=new Map(),dir=await zipDir(f);if(!dir.some(e=>e.name==='info.json')||dir.some(e=>e.how))throw new Error('That .zip isn\'t from this app.'+(dir.some(e=>e.name==='index.json')?' Add dictionaries under Video.':''));
+  const all=new Map(),dir=await zipDir(f);if(!dir.some(e=>e.name==='info.json')||dir.some(e=>e.how))throw new Error('That .zip isn\'t from this app.'+(dir.some(e=>e.name==='index.json')?' Add dictionaries in Settings.':''));
   for(const e of dir)all.set(e.name,await zipPart(f,e));return all;
 }
 async function unpack(f){
@@ -1452,7 +1598,7 @@ $('ytdlpBtn').onclick=async()=>{
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(droid){hush();stop();stopRec();pauseWatch()}}
-  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(panel===HOME&&!face?.open&&!cardBusy)openCards(true);if(words&&Date.now()-wordsAt>3e5)loadVocab()}
+  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(panel===HOME&&!face?.open&&!cardBusy)openCards(true);drawNew();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
 });
 
 /* ---- updates ---- */
@@ -1472,7 +1618,7 @@ $('checkBtn').onclick=async()=>{try{pass=pass||(await ask('pass')).pass;droid.ch
 
 /* ---- keys ---- */
 addEventListener('keydown',e=>{
-  if($('dict').open)return;
+  if($('dict').open||$('plus').open)return;
   if(e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.key==='Escape'&&panel!==HOME){if(full)setFull(false);else openPanel(HOME);return}
   if(panel==='watch'&&!listOpen()){
@@ -1491,7 +1637,7 @@ async function connectServer(){
   let x;try{const r=await fetch('api/sets',{signal:AbortSignal.timeout(5000)});if(!r.ok)return;x=await r.json()}catch(e){return}
   if(x?.app!=='shadowing')return;
   srv=true;Object.assign(media,x.audio);phoneAt=x.phone||'';
-  $('phoneBox').hidden=!phoneAt;$('phoneNote').textContent='The app saves each video you add as one file in '+phoneAt+'. On the phone, tap + and pick that file. For the picture in Watch, use a YouTube link: it keeps the file small.';
+  $('phoneBox').hidden=!phoneAt;$('phoneNote').textContent='The app saves each video you add as one file in '+phoneAt+'. On the phone, open Settings, tap Add a script and pick that file. For the picture in Watch, use a YouTube link: it keeps the file small.';
   for(const s of x.sets){if(!sets[s.id])customIds.push(s.id);sets[s.id]=s;saved.add(s.id)}
   $('keepNote').textContent=droid?'The app keeps its own copy on this phone, so you only need to pick it once.':'The app saves a copy in its "sets" folder, so you only need to pick it once.';
   for(const id of customIds)if(!saved.has(id))try{await saveSet(id)}catch(e){}

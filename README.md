@@ -2,25 +2,26 @@
 
 A personal Android app for learning Japanese, also usable in a browser on a PC.
 
-| Tab | What it does |
-| --- | --- |
-| **VOCABS** | Due cards of an AnkiDroid deck, one per screen |
-| **LISTENING** | The same, for another deck |
-| **SHADOWING** | Coming soon |
-| **Watch** | Japanese videos with Japanese and English subtitles |
+The bar at the bottom has three buttons.
 
-Lines, Boxes and **+** in the bottom bar are for practicing videos line by line.
+| Button | What it does |
+| --- | --- |
+| **Home** | Three tabs: VOCABS and LISTENING show the due cards of two AnkiDroid decks, one per screen. SHADOWING is coming soon. |
+| **+** | Download a YouTube video, go on with one you have, or look up a word and save it as a Lapis card |
+| **Profile** | Settings, behind the gear. Stats are coming later. |
+
+Practicing videos line by line is in Settings, under Lines and Boxes.
 
 ## Install on Android
 
 1. Download the `.apk` from the [newest release](https://github.com/eldanreyy/immersion-app/releases/latest) and open it on the phone (Android 10 or later, 64-bit ARM).
-2. Later versions: the app tells you when there is one. To look yourself, open **Video > Check for updates**.
+2. Later versions: the app tells you when there is one. To look yourself, open **Profile > gear > Check for updates**.
 
 ## Review AnkiDroid cards
 
 1. Install [AnkiDroid](https://ankidroid.org/) and open it once.
 2. Open Manabou and tap **Allow** when it asks to use AnkiDroid.
-3. Under **Video > AnkiDroid**, choose a deck for each tab. Decks named VOCABS, LISTENING and SHADOWING are chosen for you.
+3. Under **Profile > gear > AnkiDroid**, choose a deck for each tab. Decks named VOCABS, LISTENING and SHADOWING are chosen for you.
 4. For pictures and sound, tap **Choose the media folder** there and pick `AnkiDroid/collection.media`.
 
 | On a card | |
@@ -28,6 +29,7 @@ Lines, Boxes and **+** in the bottom bar are for practicing videos line by line.
 | Double tap | Show the back and play its sound |
 | Swipe up | Good |
 | Swipe left | Again |
+| Swipe right | The tab on the left |
 
 Nothing is rated before you have seen the back. A long card scrolls first. Ratings are saved in AnkiDroid and sync from there.
 

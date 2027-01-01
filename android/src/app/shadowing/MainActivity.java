@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
@@ -125,6 +126,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void removeClip(String pass, String name) { if (PASS.equals(pass)) downloader.removeClip(name); }
+
+        /** The YouTube link on the clipboard, or "". Nothing else from the clipboard is passed on. */
+        @JavascriptInterface
+        public String copiedLink(String pass) {
+            if (!PASS.equals(pass)) return "";
+            ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+            return clip == null || clip.getItemCount() == 0 ? "" : Downloader.link(clip.getItemAt(0).coerceToText(MainActivity.this));
+        }
 
         /** Starts downloading a YouTube video. Returns "" or why it can't start. */
         @JavascriptInterface

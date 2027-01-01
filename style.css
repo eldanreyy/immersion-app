@@ -83,12 +83,12 @@ nav{position:absolute;left:0;right:0;bottom:0;height:var(--nav);display:grid;gri
 nav button{display:grid;justify-items:center;align-content:center;font-size:11px;color:#9a9ca8}
 nav svg{width:24px;height:24px}
 nav [aria-pressed=true]{color:#fff}
-.plus b{display:block;width:44px;height:30px;border-radius:9px;background:#fff;color:#000;font-size:24px;line-height:28px;box-shadow:-3px 0 0 var(--cool),3px 0 0 var(--acc)}
+.plus b{display:block;width:64px;height:42px;border-radius:13px;background:#d9382b;color:#fff;font-size:32px;line-height:38px}
 
 /* watch: laid out like the feed, one video per swipe. #player sits in the card that plays. */
 #app.wide{max-width:none}
 #app.wide nav{padding:0 max(0px,calc(50% - 240px))}
-#app:is(.watch,.home) #tabs{z-index:1}#app.wide #tabs{display:none}#app.list #tabs{background:var(--panel)}
+#app.home #tabs{z-index:1}#app.watch #tabs{display:none}
 #p-watch{padding:0;background:#000;overflow:hidden}
 #reel{position:absolute;inset:0;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:none;outline:0}
 #reel,#reel *{touch-action:pan-y}
@@ -119,19 +119,19 @@ nav [aria-pressed=true]{color:#fff}
 #cSeek::-webkit-slider-runnable-track{height:24px}
 #cSeek::-webkit-slider-thumb{appearance:none;width:10px;height:10px;margin-top:14px;border-radius:50%;background:#fff}
 #cSeek::-moz-range-thumb{width:10px;height:10px;border:0;border-radius:50%;background:#fff}
-#library{position:absolute;inset:0;overflow-y:auto;padding:60px 16px 32px;background:var(--panel)}
-#films{list-style:none;margin:12px 0;padding:0}
-#films li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
-#films .go{flex:1;display:grid;grid-template-columns:128px 1fr;gap:12px;align-items:center;padding:10px 0;text-align:left}
-#films img,#films .no{width:128px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:var(--chip);display:block}
-#films .t{line-height:1.35;overflow-wrap:anywhere}#films small{display:block;color:var(--soft);font-size:12px;margin-top:2px}
-#films .off img{opacity:.45}
-#films .tags{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;font-size:12px}
-#films .tags span{padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--soft)}#films .tags .yes{color:var(--ok)}
+#library{position:absolute;inset:0;overflow-y:auto;padding:14px 16px 32px;background:var(--panel)}
+.films{list-style:none;margin:12px 0;padding:0}
+.films li{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.films .go{flex:1;display:grid;grid-template-columns:128px 1fr;gap:12px;align-items:center;padding:10px 0;text-align:left}
+.films img,.films .no{width:128px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:var(--chip);display:block}
+.films .t{line-height:1.35;overflow-wrap:anywhere}.films small{display:block;color:var(--soft);font-size:12px;margin-top:2px}
+.films .off img{opacity:.45}
+.films .tags{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;font-size:12px}
+.films .tags span{padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--soft)}.films .tags .yes{color:var(--ok)}
 #dlNow{padding:12px 14px;border-radius:10px;background:var(--chip);overflow-wrap:anywhere}#dlNow p{margin:6px 0}#dlNow .chip{background:var(--panel)}
 #dlBar{width:100%;accent-color:var(--acc)}#dlMsg:empty{display:none}
 #dlList,#clipList{list-style:none;margin:12px 0;padding:0}:is(#dlList,#clipList) li{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}:is(#dlList,#clipList) .go{flex:1;min-height:44px;text-align:left;overflow-wrap:anywhere;line-height:1.35}:is(#dlList,#clipList) small{display:block;color:var(--soft);font-size:12px;margin-top:2px}
-#films .drop{flex:none;width:44px;height:44px;font-size:22px;color:var(--soft)}
+.films .drop{flex:none;width:44px;height:44px;font-size:22px;color:var(--soft)}
 /* cutting a clip: in place of the buttons, so the subtitles stay in view */
 #clipBox{padding-top:8px}
 #player.clipping :is(#keys,#tools){display:none}#player.clipping .txt{padding-right:0}
@@ -161,6 +161,7 @@ nav [aria-pressed=true]{color:#fff}
 .low #player.yt :is(#keys,#cSeek,#tools>:not(#fullBtn)){display:none}.low #player.yt #tools{top:auto;bottom:0}.low #player.yt .cap{padding:4px 84px 6px}
 
 /* other screens */
+#gearBtn{position:absolute;top:4px;right:6px;width:48px;height:48px;display:grid;place-items:center}#gearBtn svg{width:26px;height:26px}
 .panel{position:absolute;inset:0 0 var(--nav);background:var(--panel);overflow-y:auto;padding:14px 16px 32px}
 .panel h1{font-size:22px;margin:4px 0 12px}.panel h2{font-size:17px;margin:26px 0 8px}
 .panel p{margin:10px 0}
@@ -199,12 +200,19 @@ a{color:#9fb0ff}
 
 /* dictionary: a sheet over the lower part of the screen. The data-* rules stand in for Jitendex's own style sheet. */
 .dict :is(.txt .ja,#subJa){pointer-events:auto;cursor:pointer}
-#dict{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:none;margin:0 auto;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--panel);color:#fff}
-#dict::backdrop{background:#0006}
+.sheetBox{position:fixed;inset:auto 0 0;width:100%;max-width:480px;max-height:none;margin:0 auto;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--panel);color:#fff}
+.sheetBox::backdrop{background:#0006}
 .sheet{display:flex;flex-direction:column;max-height:62dvh}
 .dictBar{flex:none;display:flex;align-items:center;gap:12px;padding:4px 4px 4px 16px;border-bottom:1px solid var(--line)}
-.dictBar b{flex:1;overflow-wrap:anywhere}.dictBar button{flex:none;min-width:44px;min-height:44px}#dictShut{font-size:24px;color:var(--soft)}
-#dictBody{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 24px;font-size:15px;overflow-wrap:anywhere;outline:0}
+.dictBar b{flex:1;overflow-wrap:anywhere}.dictBar button{flex:none;min-width:44px;min-height:44px}.shut{font-size:24px;color:var(--soft)}
+#dictBody,#plusBody{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 24px;font-size:15px;overflow-wrap:anywhere;outline:0}
+/* the Plus button's sheet */
+#plus .sheet{max-height:85dvh}#plus .dictBar b{font-size:17px}#plusBody{font-size:16px}#plusBody p:empty{display:none}
+.menu button{display:flex;align-items:center;gap:16px;width:100%;min-height:72px;text-align:left;font-weight:700;border-bottom:1px solid var(--line)}.menu button:last-child{border:0}
+.menu svg{width:28px;height:28px}.menu small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+#newNow{padding-top:14px}#newBar{width:100%;accent-color:var(--acc)}
+#mine li{gap:8px;min-height:92px;user-select:none;-webkit-user-select:none}#mine li>.t{flex:1}#mine .no{display:grid;place-items:center;color:var(--soft)}#mine .no svg{width:32px;height:32px}
+#wordHits .save{margin:8px 0 2px}#wordHits .save:disabled{color:var(--ok)}
 .entry{padding:14px 0;border-bottom:1px solid var(--line)}.entry:last-child{border:0}
 .headword{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}.headword b{font-size:25px;line-height:1.3}.read{font-size:17px;color:#d5d6df}
 .facts{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;font-size:13px;color:var(--soft)}.pitch{font-size:15px;color:#fff}
