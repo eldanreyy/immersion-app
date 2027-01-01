@@ -43,6 +43,8 @@ final class AnkiLink implements LocalServer.Anki {
         CARDS = Uri.parse("content://" + PROVIDER + "/cards"), SCHEDULE = Uri.parse("content://" + PROVIDER + "/schedule");
     /** What changes when a card is answered. */
     private static final String[] STATE = {"reps", "queue", "due", "left", "interval", "deck_id"};
+    /** How many cards next() gives at once. */
+    private static final int AHEAD = 5;
     private static final String STORAGE = "com.android.externalstorage.documents";
 
     private final Activity screen;
@@ -155,7 +157,7 @@ final class AnkiLink implements LocalServer.Anki {
     }
 
     @Override
-    public JSONObject next(String deck) throws LocalServer.Refused, JSONException {
+    public synchronized JSONObject next(String deck) throws LocalServer.Refused, JSONException {
         connect();
         JSONObject x = new JSONObject().put("folder", !folder().isEmpty());
         try {
@@ -164,20 +166,24 @@ final class AnkiLink implements LocalServer.Anki {
                 JSONArray n = new JSONArray(c.getString(1));
                 x.put("deck", c.getString(0)).put("learning", n.optInt(0)).put("review", n.optInt(1)).put("fresh", n.optInt(2));
             }
-            String note, ord;
+            JSONArray cards = new JSONArray();
+            x.put("cards", cards);
+            Map<String, String> styles = new HashMap<>();
             // AnkiDroid selects the deck for this question only, then goes back to the user's own.
-            try (Cursor c = screen.getContentResolver().query(SCHEDULE, new String[] {"note_id", "ord", "button_count", "next_review_times"}, "limit=?, deckID=?", new String[] {"1", deck}, null)) {
-                if (c == null || !c.moveToFirst()) return x;
-                note = c.getString(0);
-                ord = c.getString(1);
-                x.put("buttons", c.getInt(2)).put("times", new JSONArray(c.getString(3)));
+            try (Cursor c = screen.getContentResolver().query(SCHEDULE, new String[] {"note_id", "ord", "button_count", "next_review_times"}, "limit=?, deckID=?", new String[] {String.valueOf(AHEAD), deck}, null)) {
+                while (c != null && c.moveToNext()) {
+                    String note = c.getString(0), ord = c.getString(1);
+                    JSONObject one = new JSONObject().put("note", note).put("ord", ord).put("buttons", c.getInt(2)).put("times", new JSONArray(c.getString(3)));
+                    try (Cursor sides = screen.getContentResolver().query(card(note, ord), new String[] {"question", "answer"}, null, null, null)) {
+                        if (sides == null || !sides.moveToFirst()) continue;
+                        one.put("front", sides.getString(0)).put("back", sides.getString(1)).put("state", state(note, ord));
+                    }
+                    // The card's HTML comes without the note type's CSS.
+                    String type = one(Uri.withAppendedPath(NOTES, note), "mid");
+                    if (!styles.containsKey(type)) styles.put(type, one(Uri.withAppendedPath(MODELS, type), "css"));
+                    cards.put(one.put("css", styles.get(type)));
+                }
             }
-            try (Cursor c = screen.getContentResolver().query(card(note, ord), new String[] {"question", "answer"}, null, null, null)) {
-                if (c == null || !c.moveToFirst()) return x;
-                x.put("note", note).put("ord", ord).put("front", c.getString(0)).put("back", c.getString(1)).put("state", state(note, ord));
-            }
-            // The card's HTML comes without the note type's CSS.
-            x.put("css", one(Uri.withAppendedPath(MODELS, one(Uri.withAppendedPath(NOTES, note), "mid")), "css"));
         } catch (RuntimeException e) {
             throw trouble(e);
         }
@@ -213,7 +219,7 @@ final class AnkiLink implements LocalServer.Anki {
     static int ease(boolean good, int buttons) { return !good ? 1 : buttons >= 4 ? 3 : 2; }
 
     @Override
-    public JSONObject answer(JSONObject rating) throws LocalServer.Refused, JSONException {
+    public synchronized JSONObject answer(JSONObject rating) throws LocalServer.Refused, JSONException {
         connect();
         String note = String.valueOf(Long.parseLong(rating.getString("note"))), ord = String.valueOf(rating.getInt("ord")), tab = rating.getString("tab");
         long deck = Long.parseLong(rating.getString("deck")), ms = rating.getLong("ms");

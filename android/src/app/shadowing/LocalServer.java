@@ -43,7 +43,7 @@ final class LocalServer {
         JSONArray decks() throws Refused, JSONException;
         /** All words of the VOCABS deck, each marked as mature or not. */
         JSONArray vocab() throws Refused, JSONException;
-        /** The deck's name and counts, and the card AnkiDroid would show now, if any: both sides and the note type's CSS. */
+        /** The deck's name and counts, and the next cards (up to five) in AnkiDroid's order: both sides and the note type's CSS. */
         JSONObject next(String deck) throws Refused, JSONException;
         /** Rates a card from next(). Says "stale" if the card was answered elsewhere since then, and "unlogged" if the stats missed it. */
         JSONObject answer(JSONObject rating) throws Refused, JSONException;
