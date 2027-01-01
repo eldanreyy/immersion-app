@@ -132,7 +132,7 @@ def git(*command):
 
 def main():
     options = argparse.ArgumentParser(description="Build the Android app")
-    options.add_argument("--debug", action="store_true", help="allow inspecting the page from a computer")
+    options.add_argument("--debug", action="store_true", help="allow inspecting the page from a computer; the code isn't shrunk")
     options.add_argument("--release", action="store_true", help="build the APK for a GitHub release")
     options.add_argument("--out", type=Path)
     options.add_argument("--abi", default="arm64-v8a", choices=["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
@@ -186,8 +186,9 @@ def main():
             "-cp", os.pathsep.join(map(str, [PLATFORM, *jars])), "-d", temp / "classes",
             "-processorpath", os.pathsep.join(map(str, [*tools, *jars])), "-s", temp / "room",
             *(HERE / "src").rglob("*.java"), *(temp / "gen").rglob("*.java"))
-        run(*java("d8.jar", "com.android.tools.r8.D8"), "--release", "--min-api", "29", "--lib", PLATFORM,
-            "--output", temp / "dex", *(temp / "classes").rglob("*.class"), *jars)
+        shrink = [] if args.debug else ["--pg-conf", HERE / "shrink.pro"]
+        run(*java("d8.jar", "com.android.tools.r8." + ("R8" if shrink else "D8")), "--release", *shrink, "--min-api", "29",
+            "--lib", PLATFORM, "--output", temp / "dex", *(temp / "classes").rglob("*.class"), *jars)
         with zipfile.ZipFile(temp / "raw.apk", "a", zipfile.ZIP_DEFLATED) as apk:
             for dex in (temp / "dex").glob("*.dex"):
                 apk.write(dex, dex.name)

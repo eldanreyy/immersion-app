@@ -14,6 +14,7 @@ import android.graphics.Color;
 import android.icu.text.BreakIterator;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -73,6 +74,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         setContentView(web);
+        fastScreen();
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -85,6 +87,17 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setCookie(HOME, "key=" + KEY + "; Path=/; HttpOnly; SameSite=Strict", ok -> {
             if (web != null) web.loadUrl(HOME);
         });
+    }
+
+    /** Asks for the screen's highest refresh rate (90 or 120 Hz). Some phones otherwise keep apps at 60. */
+    private void fastScreen() {
+        Display screen = getWindowManager().getDefaultDisplay();
+        Display.Mode best = screen.getMode();
+        for (Display.Mode m : screen.getSupportedModes())
+            if (m.getPhysicalWidth() == best.getPhysicalWidth() && m.getPhysicalHeight() == best.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
+        WindowManager.LayoutParams window = getWindow().getAttributes();
+        window.preferredDisplayModeId = best.getModeId();
+        getWindow().setAttributes(window);
     }
 
     /**
