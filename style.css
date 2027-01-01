@@ -69,6 +69,10 @@ svg{fill:currentColor;display:block}
 #deckMsg.slow{animation:appear .2s .6s both}@keyframes appear{from{opacity:0}}
 #deckHint{position:absolute;left:14px;right:14px;bottom:0;height:30px;margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:#d5d6df;white-space:nowrap}
 
+#syncBtn{position:absolute;top:0;right:2px;width:44px;height:48px;display:grid;place-items:center;color:#fff}#syncBtn[hidden]{display:none}#syncBtn.due{color:#8ec5f0}
+#syncBtn svg{box-sizing:border-box;width:32px;height:32px;padding:6px;border-radius:50%;background:#0008;filter:drop-shadow(0 1px 3px #000b)}
+#syncBtn.spin svg{animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+#tabs.beside{gap:12px;padding-right:44px}
 /* words by the VOCABS deck: pastel text with a shadow, in a rounded box filled with half-transparent white, as the user asked */
 .w-mature{color:#a8e6a3}.w-deck{color:#a3c9ff}.w-new{color:#ffa3a3}
 :is(.w-mature,.w-deck,.w-new){text-shadow:0 1px 2px #000,0 2px 6px #000c;background:#ffffff80;border:1.5px solid;border-radius:6px;padding:0 3px;margin:0 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}

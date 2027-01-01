@@ -47,6 +47,8 @@ final class LocalServer {
         JSONObject next(String deck) throws Refused, JSONException;
         /** Rates a card from next(). Says "stale" if the card was answered elsewhere since then. */
         JSONObject answer(JSONObject rating) throws Refused, JSONException;
+        /** Asks AnkiDroid to sync with AnkiWeb. Nobody tells how the sync itself ends. */
+        void sync() throws Refused;
         /** The name of the folder with AnkiDroid's pictures and sounds, or "". With pick, the user chooses it first. */
         JSONObject media(boolean pick) throws Refused, JSONException;
         /** A picture or sound from that folder. */
@@ -493,6 +495,12 @@ final class LocalServer {
         if (q.path.equals("/api/anki/answer") || q.path.equals("/api/anki/media")) {
             try { reply(q, 200, q.path.endsWith("media") ? anki().media(true) : anki().answer(new JSONObject(body(q)))); }
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
+        if (q.path.equals("/api/anki/sync")) {
+            try { anki().sync(); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            reply(q, 200, new JSONObject());
             return;
         }
         String[] p = parts(q);

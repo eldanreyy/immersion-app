@@ -21,7 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -196,6 +199,23 @@ final class AnkiLink implements LocalServer.Anki {
             throw trouble(e);
         }
         return new JSONObject();
+    }
+
+    /** AnkiDroid comes to the front for a moment, starts the sync and closes again. */
+    @Override
+    public void sync() throws LocalServer.Refused {
+        FutureTask<Void> send = new FutureTask<>(() -> {
+            screen.startActivity(new Intent(APP + ".DO_SYNC").setClassName(APP, APP + ".IntentHandler"));
+            return null;
+        });
+        screen.runOnUiThread(send);
+        try { send.get(10, TimeUnit.SECONDS); }
+        catch (ExecutionException e) {
+            throw new LocalServer.Refused(e.getCause() instanceof ActivityNotFoundException ? "AnkiDroid isn't installed, so nothing was synced." : "AnkiDroid couldn't be asked to sync. Try again.");
+        } catch (TimeoutException | InterruptedException e) {
+            send.cancel(false);
+            throw new LocalServer.Refused("AnkiDroid couldn't be asked to sync. Try again.");
+        }
     }
 
     // AnkiDroid's API only names the pictures and sounds of a card, so the user shows the app their folder once.

@@ -601,7 +601,7 @@ function activate(i){
 $('feed').addEventListener('scroll',()=>{const f=$('feed');const h=f.lastElementChild?.getBoundingClientRect().height;if(!h)return;const i=Math.round(f.scrollTop/h);if(Math.abs(f.scrollTop-i*h)<h*.3)activate(Math.min(i,feed.length))},{passive:true});
 new ResizeObserver(()=>{const f=$('feed');if(f.children[at])f.scrollTo({top:f.children[at].offsetTop,behavior:'instant'})}).observe($('feed'));
 function refresh(){const i=at;at=-1;activate(Math.max(0,i))}
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{S.home=b.dataset.tab;persist();if(panel===HOME){drawTabs();openCards()}else openPanel(HOME)});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(panel===HOME&&S.home!==b.dataset.tab)sync();S.home=b.dataset.tab;persist();if(panel===HOME){drawTabs();openCards()}else openPanel(HOME)});
 function drawTabs(){document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',panel===HOME&&b.dataset.tab===S.home));$('watchBtn').setAttribute('aria-pressed',panel==='watch')}
 
 /* ---- cards from AnkiDroid ---- */
@@ -631,7 +631,7 @@ async function openCards(keep){
     if(!d){blank('Which deck?','Choose the AnkiDroid deck for '+TABS[tab]+'.','Choose a deck',()=>{openPanel('set');$('ankiBox').scrollIntoView()});return}
     const x=await ask('anki/next?deck='+d.id);if(my!==cardTurn)return;
     if(keep&&face&&face.id===d.id&&face.note===x.note&&face.ord===x.ord&&face.state===x.state)return;
-    if(!x.note){blank('No cards due',x.deck+': '+x.review+' to review, '+x.learning+' learning, '+x.fresh+' new.','Look again',()=>openCards());return}
+    if(!x.note){blank('No cards due',x.deck+': '+x.review+' to review, '+x.learning+' learning, '+x.fresh+' new.','Look again',()=>openCards());sync();return}
     $('deckMsg').replaceChildren();$('deckCard').replaceChildren();
     face={...x,id:d.id,at:Date.now(),open:false};side(x.front);const box=$('deckCard');box.className='';void box.offsetWidth;box.className='enter';
   }catch(e){if(my===cardTurn)blank('AnkiDroid didn\'t open',why(e),'Try again',()=>openCards())}
@@ -701,7 +701,7 @@ async function rateCard(good){
   const c=face,box=$('deckCard'),my=cardTurn;cardBusy=true;hush();box.className=good?'up':'left';
   try{
     const r=await ask('anki/answer','PUT',JSON.stringify({note:c.note,ord:c.ord,state:c.state,buttons:c.buttons,good,ms:Date.now()-c.at}));
-    if(r.stale)status('This card was already answered in AnkiDroid.');
+    if(r.stale)status('This card was already answered in AnkiDroid.');else{S.unsynced=(S.unsynced||0)+1;persist();drawSync()}
     if(my===cardTurn){await wait(120);if(my===cardTurn){await openCards();box.classList.remove('up','left')}}
   }catch(e){box.className='';status(why(e))}
   cardBusy=false;
@@ -718,6 +718,22 @@ async function playCard(files){
   }
 }
 
+/* ---- sync with AnkiWeb ---- */
+/* AnkiDroid does the sync. It only takes the request and never says how the sync ended. S.unsynced counts the ratings since the
+   last request and S.syncAt is its time. AnkiDroid ignores requests that come too soon, so those aren't sent. */
+const SYNC_GAP=3e5;
+let syncing=false;
+function drawSync(){const n=S.unsynced||0,b=$('syncBtn');b.classList.toggle('due',n>0);b.setAttribute('aria-label','Sync AnkiDroid. '+(n?many(n,'rating')+' not synced':'Everything is synced'))}
+async function sync(byHand){
+  if(!droid||!srv||syncing||!byHand&&(!S.unsynced||document.hidden))return;
+  const gone=Date.now()-(S.syncAt||0),n=S.unsynced||0;
+  if(gone>=0&&gone<SYNC_GAP){if(byHand)status('AnkiDroid can sync again in '+many(Math.ceil((SYNC_GAP-gone)/6e4),'minute')+'.');return}
+  syncing=true;$('syncBtn').classList.add('spin');
+  try{await ask('anki/sync','PUT');S.unsynced-=n;S.syncAt=Date.now();persist();drawSync()}catch(e){status(why(e))}
+  await wait(700);syncing=false;$('syncBtn').classList.remove('spin');
+}
+$('syncBtn').onclick=()=>sync(true);$('syncBtn').hidden=!droid;$('tabs').classList.toggle('beside',!!droid);drawSync();
+
 /* ---- other screens ---- */
 const HOME='cards';
 let panel=HOME,leaving=0;
@@ -727,7 +743,7 @@ function openPanel(p,fromBack){
   if(p===panel){if(!p)show(0);return}
   /* Closes right away: YouTube's player can add history entries, and then going back wouldn't reach this page. */
   if(p===HOME&&!fromBack&&history.state?.p){leaving=Date.now();history.back()}
-  closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!['',HOME,'watch'].includes(p);drawTabs();
+  if(panel===HOME)sync();closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('app').classList.remove('list');$('feed').inert=!!p;$('tabs').inert=!['',HOME,'watch'].includes(p);drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===({watch:HOME,'':'lines'}[p]??p)));
   if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel();else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
