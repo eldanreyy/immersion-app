@@ -866,7 +866,7 @@ async function startRec(kind){
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status('Recording isn\'t available here. Open this page in Chrome to record.');return false}
   const c=feed[at];rec=kind;let s;
   try{s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
-  catch(e){rec='';status(e.name==='NotFoundError'?'No microphone found.':droid?'To record, allow the microphone for Shadowing in the phone\'s Settings.':'The microphone isn\'t available. Open this page in Chrome and allow it.');return false}
+  catch(e){rec='';status(e.name==='NotFoundError'?'No microphone found.':droid?'To record, allow the microphone for Manabou in the phone\'s Settings.':'The microphone isn\'t available. Open this page in Chrome and allow it.');return false}
   if(feed[at]!==c||panel){s.getTracks().forEach(t=>t.stop());rec='';return false}
   recStream=s;recKey=S.set+':'+c.l.n;chunks=[];
   recorder=new MediaRecorder(s);recorder.ondataavailable=e=>e.data.size&&chunks.push(e.data);

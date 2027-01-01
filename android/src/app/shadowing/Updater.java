@@ -157,7 +157,7 @@ final class Updater {
         tidy();
         long id;
         try {
-            id = downloads.enqueue(new DownloadManager.Request(Uri.parse(r.url)).setTitle("Shadowing " + r.version)
+            id = downloads.enqueue(new DownloadManager.Request(Uri.parse(r.url)).setTitle("Manabou " + r.version)
                 .setDestinationInExternalFilesDir(screen, "updates", file(screen).getName()));
         } catch (RuntimeException e) { // Android's downloader is turned off, or the storage isn't there
             say("The update couldn't be downloaded.");
@@ -206,7 +206,7 @@ final class Updater {
         ready = false;
         try {
             if (!screen.getPackageManager().canRequestPackageInstalls()) {
-                say("Allow Shadowing to install its update, then go back.");
+                say("Allow Manabou to install its update, then go back.");
                 screen.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + screen.getPackageName())), ALLOW);
                 return;
             }
@@ -219,7 +219,7 @@ final class Updater {
 
     /** Back from the setting. Android may have closed the app meanwhile, so this only relies on the file. */
     void allowed() {
-        if (!screen.getPackageManager().canRequestPackageInstalls()) say("The update wasn't installed, because Shadowing isn't allowed to install apps.");
+        if (!screen.getPackageManager().canRequestPackageInstalls()) say("The update wasn't installed, because Manabou isn't allowed to install apps.");
         else if (file(screen).exists()) install();
     }
 

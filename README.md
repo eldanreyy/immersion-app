@@ -1,6 +1,6 @@
-# Immersion App
+# Manabou
 
-A personal Android app for learning Japanese, also usable in a browser on a PC. It is called Shadowing on the phone.
+A personal Android app for learning Japanese, also usable in a browser on a PC.
 
 | Tab | What it does |
 | --- | --- |
@@ -19,7 +19,7 @@ Lines, Boxes and **+** in the bottom bar are for practicing videos line by line.
 ## Review AnkiDroid cards
 
 1. Install [AnkiDroid](https://ankidroid.org/) and open it once.
-2. Open Shadowing and tap **Allow** when it asks to use AnkiDroid.
+2. Open Manabou and tap **Allow** when it asks to use AnkiDroid.
 3. Under **Video > AnkiDroid**, choose a deck for each tab. Decks named VOCABS, LISTENING and SHADOWING are chosen for you.
 4. For pictures and sound, tap **Choose the media folder** there and pick `AnkiDroid/collection.media`.
 

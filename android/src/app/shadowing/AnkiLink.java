@@ -69,7 +69,7 @@ final class AnkiLink implements LocalServer.Anki {
         screen.runOnUiThread(() -> screen.requestPermissions(new String[] {PERMISSION}, ASK));
         try { asking.await(2, TimeUnit.MINUTES); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        if (!allowed()) throw new LocalServer.Refused("Shadowing isn't allowed to use AnkiDroid yet. Try again and tap Allow. If no question appears, allow it in the phone's Settings, under Apps, Shadowing, Permissions.");
+        if (!allowed()) throw new LocalServer.Refused("Manabou isn't allowed to use AnkiDroid yet. Try again and tap Allow. If no question appears, allow it in the phone's Settings, under Apps, Manabou, Permissions.");
     }
 
     @Override

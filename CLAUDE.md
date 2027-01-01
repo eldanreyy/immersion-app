@@ -1,6 +1,6 @@
-# Immersion App (Shadowing practice)
+# Manabou
 
-A personal app for learning Japanese from Anki cards, videos and shadowing. The home screen has four tabs: VOCABS and LISTENING review due AnkiDroid cards, one per screen; SHADOWING is a placeholder ("Shadowing coming soon"); Watch plays videos. The cards work only in the Android app.
+A personal app for learning Japanese from Anki cards, videos and shadowing. It was called Shadowing before; the package name `app.shadowing`, the APK's file name, the OneDrive folder and the storage keys still say so. Never rename those: updates, the AnkiDroid permission and saved data depend on them. The home screen has four tabs: VOCABS and LISTENING review due AnkiDroid cards, one per screen; SHADOWING is a placeholder ("Shadowing coming soon"); Watch plays videos. The cards work only in the Android app.
 
 The older practice feed is still there, without a tab: tapping a line in Lines, or Start in Boxes, opens it. It is a full-screen vertical feed, like TikTok: one line of a video per swipe, playing by itself, with speed and repeat, voice recording for comparison, and review in five boxes. Meanings stay hidden until tapped. Watch has the same layout, but each swipe is a whole video, with the Japanese and English under it.
 

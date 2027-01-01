@@ -514,7 +514,7 @@ def already_running(address):
 
 
 def main():
-    options = argparse.ArgumentParser(description="Shadowing practice")
+    options = argparse.ArgumentParser(description="Manabou")
     options.add_argument("--port", type=int, default=8919)
     options.add_argument("--sets", default=HERE / "sets", help="where uploads are saved")
     options.add_argument("--phone", default=phone_folder(), help="where the files for the phone are saved")
@@ -532,7 +532,7 @@ def main():
             return 0
         print(f"Port {args.port} is used by another program. Close it and try again.")
         return 1
-    print("Shadowing practice is running at", address)
+    print("Manabou is running at", address)
     print("Uploads are saved in", Path(args.sets).resolve())
     print("Keep this window open while you use the app. Close it to stop.", flush=True)
     if not args.no_browser:

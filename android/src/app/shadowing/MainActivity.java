@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
                 server.tools = downloader = new Downloader(getApplicationContext());
             }
         } catch (IOException e) {
-            new AlertDialog.Builder(this).setMessage("Another app is using the connection Shadowing needs (port " + PORT + "). Close that app or restart the phone, then try again.")
+            new AlertDialog.Builder(this).setMessage("Another app is using the connection Manabou needs (port " + PORT + "). Close that app or restart the phone, then try again.")
                 .setPositiveButton("Close", (d, w) -> finish()).setCancelable(false).show();
             return;
         }

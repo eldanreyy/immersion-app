@@ -168,7 +168,7 @@ def main():
         shutil.copy(temp / "signed.apk", args.out)
     print(f"Built {args.out} ({args.out.stat().st_size // 1024} KB)")
     if args.release:
-        print(f"To publish it:\n  git push\n  gh release create v{version} \"{args.out}\" --title \"Shadowing {version}\" --target {git('rev-parse', 'HEAD')}")
+        print(f"To publish it:\n  git push\n  gh release create v{version} \"{args.out}\" --title \"Manabou {version}\" --target {git('rev-parse', 'HEAD')}")
 
 
 if __name__ == "__main__":

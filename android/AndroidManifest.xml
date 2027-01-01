@@ -13,8 +13,9 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
-        android:label="Shadowing"
+        android:label="Manabou"
         android:icon="@mipmap/icon"
+        android:roundIcon="@mipmap/icon"
         android:theme="@style/App"
         android:allowBackup="false"
         android:extractNativeLibs="true"
