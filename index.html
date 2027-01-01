@@ -96,7 +96,22 @@
   <section class="panel" id="p-profile" hidden aria-label="Profile">
     <button id="gearBtn" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
     <h1>Profile</h1>
-    <p class="soft">Your stats will be here later.</p>
+    <p class="soft" id="statMsg" role="status"></p>
+    <div id="stats" hidden>
+      <div class="tiles"><div><b id="stStreak"></b><span>Day streak</span></div><div><b id="stCards"></b><span>Cards today</span></div><div><b id="stMins"></b><span>Minutes today</span></div></div>
+      <h2>Still due</h2>
+      <div class="tiles" id="stDue"></div>
+      <h2>Known words</h2>
+      <div class="tiles"><div class="big"><b id="stKnown"></b><em id="stMore"></em><span>Cards in VOCABS with an interval of 21 days or more</span></div></div>
+      <h2>Reviews</h2>
+      <div id="heat" role="group" aria-label="Reviews per day, last 4 months"></div>
+      <div class="heatKey"><p id="heatDay" role="status"></p><span>Less</span><i></i><i data-n="1"></i><i data-n="2"></i><i data-n="3"></i><i data-n="4"></i><span>More</span></div>
+      <h2>Again rate this week</h2>
+      <div id="stAgain"></div>
+      <h2>Watch</h2>
+      <div class="tiles"><div><b id="stVideos"></b><span>Videos watched</span></div><div><b id="stHeard"></b><span>Minutes of Japanese</span></div><div><b id="stAdded"></b><span>Words added</span></div></div>
+      <p class="soft" id="stSince"></p>
+    </div>
   </section>
 
   <section class="panel" id="p-lines" hidden aria-label="Lines">

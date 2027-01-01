@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
                 server = new LocalServer(PORT, new File(getFilesDir(), "sets"), getApplicationContext().getAssets()::open, KEY);
                 server.tidy();
                 server.pass = PASS;
+                server.study = StudyLog.get(this);
                 server.tools = downloader = new Downloader(getApplicationContext());
             }
         } catch (IOException e) {

@@ -1,4 +1,4 @@
-:root{color-scheme:dark;--acc:#ff4a2e;--cool:#6f86ff;--ok:#3ecf8e;--soft:#a5a7b4;--panel:#121218;--chip:#25252f;--line:#2a2a35;--nav:56px}
+:root{color-scheme:dark;--acc:#ff4a2e;--cool:#6f86ff;--ok:#3ecf8e;--soft:#a5a7b4;--panel:#121218;--chip:#25252f;--line:#2a2a35;--sky:#8ec5f0;--nav:56px}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;overflow:hidden}
 body{margin:0;background:#000;color:#fff;font:16px/1.5 "Zen Kaku Gothic New",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -69,7 +69,7 @@ svg{fill:currentColor;display:block}
 #deckMsg.slow{animation:appear .2s .6s both}@keyframes appear{from{opacity:0}}
 #deckHint{position:absolute;left:14px;right:14px;bottom:0;height:30px;margin:0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:#d5d6df;white-space:nowrap}
 
-#syncBtn{position:absolute;top:0;right:2px;width:44px;height:48px;display:grid;place-items:center;color:#fff}#syncBtn[hidden]{display:none}#syncBtn.due{color:#8ec5f0}
+#syncBtn{position:absolute;top:0;right:2px;width:44px;height:48px;display:grid;place-items:center;color:#fff}#syncBtn[hidden]{display:none}#syncBtn.due{color:var(--sky)}
 #syncBtn svg{box-sizing:border-box;width:32px;height:32px;padding:6px;border-radius:50%;background:#0008;filter:drop-shadow(0 1px 3px #000b)}
 #syncBtn.spin svg{animation:spin .7s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
 #tabs.beside{gap:12px;padding-right:44px}
@@ -77,6 +77,20 @@ svg{fill:currentColor;display:block}
 .w-mature{color:#a8e6a3}.w-deck{color:#a3c9ff}.w-new{color:#ffa3a3}
 :is(.w-mature,.w-deck,.w-new){text-shadow:0 1px 2px #000,0 2px 6px #000c;background:#ffffff80;border:1.5px solid;border-radius:6px;padding:0 3px;margin:0 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .card .ja{line-height:1.7}
+
+/* stats in Profile. The more reviews, the darker the blue, as the user asked. */
+.tiles{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+.tiles>div{padding:12px;border-radius:10px;background:var(--chip)}
+.tiles b{display:block;font-size:28px;line-height:1.2}.tiles span{display:block;margin-top:2px;font-size:13px;line-height:1.35;color:var(--soft)}
+.tiles em{display:block;font-style:normal;font-size:14px;color:var(--soft)}.tiles em.up{color:var(--sky);font-weight:700}
+.tiles .big b{font-size:44px;color:var(--sky)}
+#heat{display:grid;gap:2px}
+#heat span{grid-row:1;font-size:12px;line-height:18px;color:var(--soft);white-space:nowrap}
+#heat button{aspect-ratio:1;position:relative}#heat button::before{content:"";position:absolute;inset:0;border-radius:3px;background:var(--chip)}
+#heat [aria-pressed=true]::before{outline:2px solid #fff;outline-offset:-1px}
+.heatKey{display:flex;align-items:center;gap:3px;margin-top:8px;font-size:12px;color:var(--soft)}.heatKey p{flex:1;margin:0;font-size:14px;color:#fff}.heatKey i{width:12px;height:12px;border-radius:3px;background:var(--chip)}.heatKey span{margin:0 3px}
+#heat [data-n="1"]::before,.heatKey [data-n="1"]{background:#d6eafa}#heat [data-n="2"]::before,.heatKey [data-n="2"]{background:var(--sky)}#heat [data-n="3"]::before,.heatKey [data-n="3"]{background:#5a9fd8}#heat [data-n="4"]::before,.heatKey [data-n="4"]{background:#2f78bd}
+.rate{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:12px 0}.rate small{color:var(--soft);font-size:13px}.rate i{grid-column:1/-1;height:8px;border-radius:4px;overflow:hidden;background:var(--chip)}.rate i u{display:block;height:100%;border-radius:4px;background:var(--sky)}
 
 /* bottom bar */
 nav{position:absolute;left:0;right:0;bottom:0;height:var(--nav);display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#000;border-top:1px solid #1d1d24}

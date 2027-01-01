@@ -649,7 +649,7 @@ async function openCards(keep){
     if(keep&&face&&face.id===d.id&&face.note===x.note&&face.ord===x.ord&&face.state===x.state)return;
     if(!x.note){blank('No cards due',x.deck+': '+x.review+' to review, '+x.learning+' learning, '+x.fresh+' new.','Look again',()=>openCards());sync();return}
     $('deckMsg').replaceChildren();$('deckCard').replaceChildren();
-    face={...x,id:d.id,at:Date.now(),open:false};side(x.front);const box=$('deckCard');box.className='';void box.offsetWidth;box.className='enter';
+    face={...x,id:d.id,tab,at:Date.now(),open:false};side(x.front);const box=$('deckCard');box.className='';void box.offsetWidth;box.className='enter';
   }catch(e){if(my===cardTurn)blank('AnkiDroid didn\'t open',why(e),'Try again',()=>openCards())}
 }
 const SOUND_TAG=/\[sound:([^\]]+)\]/g;
@@ -716,8 +716,8 @@ addEventListener('message',e=>{
 async function rateCard(good){
   const c=face,box=$('deckCard'),my=cardTurn;cardBusy=true;hush();box.className=good?'up':'left';
   try{
-    const r=await ask('anki/answer','PUT',JSON.stringify({note:c.note,ord:c.ord,state:c.state,buttons:c.buttons,good,ms:Date.now()-c.at}));
-    if(r.stale)status('This card was already answered in AnkiDroid.');else{S.unsynced=(S.unsynced||0)+1;persist();drawSync()}
+    const r=await ask('anki/answer','PUT',JSON.stringify({tab:c.tab,deck:c.id,note:c.note,ord:c.ord,state:c.state,buttons:c.buttons,good,ms:Date.now()-c.at}));
+    if(r.stale)status('This card was already answered in AnkiDroid.');else{S.unsynced=(S.unsynced||0)+1;persist();drawSync();if(r.unlogged)status('The card is rated, but it\'s missing from your stats.')}
     if(my===cardTurn){await wait(120);if(my===cardTurn){await openCards();box.classList.remove('up','left')}}
   }catch(e){box.className='';status(why(e))}
   cardBusy=false;
@@ -765,7 +765,7 @@ function openPanel(p,fromBack,first){
   if(panel===HOME)sync();closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('feed').inert=!!p;$('tabs').inert=!['',HOME].includes(p);drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav [data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(UP[p]?'profile':p)));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel(first);else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel(first);else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();if(p==='profile')drawStats();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
@@ -1125,7 +1125,7 @@ async function play(c){
   }
   c.msg.textContent='';c.name.textContent=$('filmName').textContent=nameOf(video);
   const p=$('player');c.el.append(p);c.el.classList.add('live');p.hidden=false;p.className=file?'':'yt';v.hidden=!file;$('stage').style.aspectRatio='';
-  const f=film={t:null,id:got?id:null,cues:own?lines():cap.ja};subs();cutAhead();
+  const f=film={log:{start:Date.now(),video:own?'own:'+S.set:id||clip.slice(0,11),title:nameOf(video),ms:0,words:0},tick:performance.now(),t:null,id:got?id:null,cues:own?lines():cap.ja};subs();cutAhead();
   if(file){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
@@ -1141,17 +1141,27 @@ async function play(c){
     if(file){if(v.readyState)f.t=v.currentTime;f.ended=v.ended}
     else if(!f.heard){tell({event:'listening'});if(Date.now()-f.since>15000){fail('YouTube couldn\'t be reached. Check the internet connection.');return}}
     tickCtl();
+    /* Only the time it really plays counts, at any speed. */
+    const ms=performance.now(),gone=ms-f.tick;f.tick=ms;if(!halted()&&!f.ended&&(!file||v.readyState>2)){f.log.ms+=Math.min(gone,1000);if(f.log.ms>(f.logged||0)+3e4)logWatch()}
     if(f.t==null)return;if(key)S.watch[key]=f.ended?0:f.t;
     const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
   },100);
 }
 function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x){if(i==='subJa')paint($(i),x);else $(i).textContent=x}}
 function closeWatch(){
-  asked++;if(!film)return;if(full)setFull(false);if(document.fullscreenElement)document.exitFullscreen();const v=$('film'),p=$('player');clearInterval(film.timer);clearTimeout(idleT);film.frame?.remove();film=null;
+  asked++;if(!film)return;logWatch();if(full)setFull(false);if(document.fullscreenElement)document.exitFullscreen();const v=$('film'),p=$('player');clearInterval(film.timer);clearTimeout(idleT);film.frame?.remove();film=null;
   v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();
   /* Out of the card, which may be removed. */
   p.closest('.card')?.classList.remove('live');p.hidden=true;$('p-watch').append(p);awake(false);persist();
 }
+/* Saves the session in the log behind the stats, again and again while it plays, because Android may end the app at any time.
+   Videos that only flash by while swiping don't count. Words come from Plus, while the video is open. */
+let logging=null;
+function logWatch(){
+  const f=film,l=f?.log;if(!droid||!srv||!l||l.ms<1e4&&!l.words)return;f.logged=l.ms;
+  logging=fetch('api/stats/watch',{method:'PUT',body:JSON.stringify({...l,ms:Math.round(l.ms)}),keepalive:true}).catch(()=>{});
+}
+
 /* ---- the player's controls ---- */
 /* For video files and for YouTube, whose player also keeps its own. f.cues are the lines, f.loop the line that repeats, f.until where Listen stops. */
 const tenth=t=>{t=Math.round(t*10)/10;return fmt(t)+'.'+Math.round(t*10)%10};
@@ -1347,7 +1357,7 @@ async function saveWord(o,typed,b){
     const x=await ask('anki/add','PUT',JSON.stringify({deck:d.id,fields:lapis(o,typed,$('wordSaid').value.trim())}));
     b.textContent=(x.had?'Already in ':'Saved to ')+d.name;if(x.had)return;
     /* The next start of the word list finds the new word. */
-    added=true;wordsAt=0;$('wordSaid').value='';S.unsynced=(S.unsynced||0)+1;persist();drawSync();
+    added=true;wordsAt=0;$('wordSaid').value='';S.unsynced=(S.unsynced||0)+1;persist();drawSync();if(film){film.log.words++;logWatch()}
   }catch(e){b.disabled=false;b.textContent='Save to VOCABS';msg.textContent=why(e);$('plusBody').scrollTop=0}
 }
 /* The fields of a Lapis note, filled the way Lapis asks Yomitan to: the first dictionary, then all of them. */
@@ -1557,7 +1567,7 @@ let words=null,wordsAt=0;
 function openVocab(){if(!words||Date.now()-wordsAt>3e5)loadVocab();else drawVocab()}
 async function loadVocab(){
   const b=$('vocBtn'),msg=$('vocMsg');if(b.disabled)return;b.disabled=true;msg.textContent='Asking AnkiDroid… If the phone asks, tap Allow.';
-  try{const all=(await ask('anki/vocab')).words;words=all.filter(w=>w.mature);wordsAt=Date.now();learn(all);drawVocab()}catch(e){msg.textContent=why(e)}
+  try{const all=(await ask('anki/vocab')).words;words=all.filter(w=>w.mature);wordsAt=Date.now();learn(all);drawVocab();ask('anki/known').catch(()=>{})}catch(e){msg.textContent=why(e)}
   b.disabled=false;
 }
 function drawVocab(){
@@ -1574,6 +1584,66 @@ function drawVocab(){
   }));
 }
 $('vocBtn').onclick=loadVocab;$('vocQ').oninput=()=>{if(words)drawVocab()};
+
+/* ---- stats ---- */
+/* Profile. Phone only: StudyLog.java keeps every rating, Watch session and daily count of known words, as AnkiDroid's API has no history.
+   /api/stats gives {today, week, days, rates, known, watch}. Days are numbers like today(), and week is this week's Monday.
+   The cards still due and the known words come from AnkiDroid, which takes longer, so they follow. */
+const mins=ms=>ms&&ms<6e4?'<1':String(Math.round(ms/6e4)),dayName=(d,o)=>new Date(d*864e5).toLocaleDateString('en',{timeZone:'UTC',...o});
+let statTurn=0,heatAt=null;
+async function drawStats(){
+  const my=++statTurn,msg=$('statMsg');if(!droid||!srv){msg.textContent='Your stats are on your phone: the cards come from AnkiDroid, so they work only in the Android app.';return}
+  let x;try{await logging;x=await ask('stats')}catch(e){msg.textContent=why(e);return}
+  if(my!==statTurn)return;msg.textContent='';$('stats').hidden=false;
+  const by=new Map(x.days.map(d=>[d.day,d])),now=by.get(x.today),put=(i,v)=>{$(i).textContent=v};
+  /* Today doesn't break the streak until it is over. */
+  let n=0;for(let d=now?x.today:x.today-1;by.has(d);d--)n++;
+  put('stStreak',n);put('stCards',now?.n||0);put('stMins',mins(now?.ms||0));
+  put('stVideos',x.watch.videos);put('stHeard',mins(x.watch.ms));put('stAdded',x.watch.words);
+  put('stSince',x.days.length?'Counted in this app since '+dayName(x.days[0].day,{day:'numeric',month:'long',year:'numeric'})+'. Only Known words uses your whole Anki history.':'Cards you rate in this app are counted from now on. Only Known words uses your whole Anki history.');
+  $('stAgain').replaceChildren(...['vocabs','listening'].map(t=>{
+    const r=x.rates[t],e=h('div','rate'),p=r?Math.round(100*r.again/r.n):0,bar=h('i'),fill=h('u');fill.style.width=p+'%';bar.append(fill);
+    e.append(h('span','',TABS[t]),h('b','',r?p+'%':'–'),h('small','',r?'Again on '+r.again+' of '+many(r.n,'rating'):'No ratings yet this week'),bar);return e;
+  }));
+  drawHeat(x,by);drawKnown(x);drawDue();
+  ask('anki/decks').then(r=>{if(my===statTurn)drawDue(r.decks)},e=>{if(my===statTurn)msg.textContent=why(e)});
+  ask('anki/known').then(r=>{if(my===statTurn)drawKnown(x,r.count)},e=>{if(my===statTurn)msg.textContent=why(e)});
+}
+function drawDue(decks){
+  $('stDue').replaceChildren(...['vocabs','listening'].map(t=>{
+    const want=decks&&deckFor(t,decks),d=want&&decks.find(d=>d.id===want.id),e=h('div');
+    e.append(h('b','',d?d.due:decks?'–':'…'),h('span','',TABS[t]+(d?' · '+d.fresh+' new':decks?' · choose a deck in Settings':'')));return e;
+  }));
+}
+/* Compares with the last count before Monday, or at first with the oldest one. */
+function drawKnown(x,count){
+  const K=x.known,n=count??K.at(-1)?.count,old=K.findLast(k=>k.day<x.week),from=old||K[0],m=$('stMore');$('stKnown').textContent=n??'…';m.className='';
+  if(n==null){m.textContent='';return}
+  if(!from||from.day===x.today){m.textContent='The change shows here from tomorrow.';return}
+  const d=n-from.count;m.textContent=(d<0?'−'+-d:'+'+d)+(old?' this week':' since '+dayName(from.day,{day:'numeric',month:'long'}));if(d>0)m.className='up';
+}
+/* A column for each week, from Monday to Sunday. At most four shades, by the busiest day shown, which counts as at least 40 cards. */
+function drawHeat(x,by){
+  const t=new Date(x.today*864e5),start=new Date(t);start.setUTCDate(1);start.setUTCMonth(t.getUTCMonth()-4);
+  start.setUTCDate(Math.min(t.getUTCDate(),new Date(Date.UTC(start.getUTCFullYear(),start.getUTCMonth()+1,0)).getUTCDate()));
+  let first=start/864e5;first-=(first+3)%7;
+  const box=$('heat'),out=[],cols=Math.floor((x.today-first)/7)+1;let top=40,month='',label=null,labelAt=0;for(let d=first;d<=x.today;d++)top=Math.max(top,by.get(d)?.n||0);
+  box.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
+  if(heatAt==null||heatAt<first||heatAt>x.today)heatAt=x.today;
+  for(let d=first;d<=x.today;d++){
+    const n=by.get(d)?.n||0,b=h('button'),col=Math.floor((d-first)/7)+1,m=dayName(d,{month:'short'});
+    /* A month that only just fits in at the start would lie under the next one. */
+    if((d-first)%7===0&&m!==month){month=m;if(label&&col-labelAt<3)label.remove(),out.splice(out.indexOf(label),1);label=null;if(col<=cols-1){label=h('span','',m);label.style.gridColumn=col;labelAt=col;out.push(label)}}
+    b.style.gridArea=(d-first)%7+2+'/'+col;if(n)b.dataset.n=Math.ceil(4*n/top);b.dataset.day=d;b.setAttribute('aria-label',dayName(d,{day:'numeric',month:'long'})+': '+many(n,'review'));
+    b.onclick=()=>pick(d);out.push(b);
+  }
+  const pick=(d,go)=>{
+    heatAt=d;for(const b of box.querySelectorAll('button')){const on=+b.dataset.day===d;b.setAttribute('aria-pressed',on);b.tabIndex=on?0:-1;if(on&&go)b.focus()}
+    $('heatDay').textContent=dayName(d,{weekday:'short',day:'numeric',month:'short'})+': '+many(by.get(d)?.n||0,'review');
+  };
+  box.onkeydown=e=>{const d=heatAt+({ArrowUp:-1,ArrowDown:1,ArrowLeft:-7,ArrowRight:7}[e.key]||0);if(d===heatAt)return;e.preventDefault();if(d>=first&&d<=x.today)pick(d,true)};
+  box.replaceChildren(...out);pick(heatAt);
+}
 
 /* ---- YouTube downloader ---- */
 /* Only in the Android app: Downloader.java runs yt-dlp and ffmpeg. YouTube changes often, so yt-dlp needs updates. */
@@ -1597,8 +1667,8 @@ $('ytdlpBtn').onclick=async()=>{
 
 /* On the phone, leaving the app stops the audio: hidden pages can't tell when a line ends. */
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(droid){hush();stop();stopRec();pauseWatch()}}
-  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(panel===HOME&&!face?.open&&!cardBusy)openCards(true);drawNew();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
+  if(document.hidden){if(droid){hush();stop();stopRec();pauseWatch();logWatch()}}
+  else{if(builtDay!==today()&&!panel&&!rec)buildFeed();if(panel===HOME&&!face?.open&&!cardBusy)openCards(true);if(panel==='profile')drawStats();drawNew();if(words&&Date.now()-wordsAt>3e5)loadVocab()}
 });
 
 /* ---- updates ---- */

@@ -12,6 +12,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
@@ -39,7 +40,7 @@ final class AnkiLink implements LocalServer.Anki {
     static final int ASK = 3, FOLDER = 5;
     private static final String APP = "com.ichi2.anki", PERMISSION = APP + ".permission.READ_WRITE_DATABASE", PROVIDER = APP + ".flashcards";
     private static final Uri DECKS = Uri.parse("content://" + PROVIDER + "/decks"), NOTES = Uri.parse("content://" + PROVIDER + "/notes"), MODELS = Uri.parse("content://" + PROVIDER + "/models"),
-        SCHEDULE = Uri.parse("content://" + PROVIDER + "/schedule");
+        CARDS = Uri.parse("content://" + PROVIDER + "/cards"), SCHEDULE = Uri.parse("content://" + PROVIDER + "/schedule");
     /** What changes when a card is answered. */
     private static final String[] STATE = {"reps", "queue", "due", "left", "interval", "deck_id"};
     private static final String STORAGE = "com.android.externalstorage.documents";
@@ -100,13 +101,35 @@ final class AnkiLink implements LocalServer.Anki {
         return new LocalServer.Refused("AnkiDroid couldn't open its collection. Open AnkiDroid once, then try again. (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
     }
 
-    @Override
-    public JSONArray vocab() throws LocalServer.Refused, JSONException {
+    /** The full name of the VOCABS deck. */
+    private String vocabDeck() throws LocalServer.Refused, JSONException {
         List<String> names = new ArrayList<>();
         JSONArray decks = decks();
         for (int i = 0; i < decks.length(); i++) names.add(decks.getJSONObject(i).getString("name"));
         String deck = Vocab.pick(names);
         if (deck == null) throw new LocalServer.Refused("AnkiDroid has no deck named " + Vocab.DECK + ". Sync AnkiDroid, or check the deck's name.");
+        return deck;
+    }
+
+    @Override
+    public JSONObject known() throws LocalServer.Refused, JSONException {
+        String deck = vocabDeck();
+        int count;
+        // AnkiDroid answers quickly as long as only the ids are asked for.
+        try (Cursor c = screen.getContentResolver().query(CARDS, new String[] {"_id"}, Vocab.search(deck, true), null, null)) {
+            if (c == null) throw new LocalServer.Refused("AnkiDroid didn't answer. Open AnkiDroid once, then try again.");
+            count = c.getCount();
+        } catch (RuntimeException e) {
+            throw trouble(e);
+        }
+        try { StudyLog.get(screen).knows(count); }
+        catch (RuntimeException e) { Log.e("Manabou", "The count of known words wasn't saved", e); } // the count itself is still right
+        return new JSONObject().put("count", count);
+    }
+
+    @Override
+    public JSONArray vocab() throws LocalServer.Refused, JSONException {
+        String deck = vocabDeck();
         JSONArray all = new JSONArray();
         try {
             Map<String, String[]> fields = new HashMap<>();
@@ -168,6 +191,12 @@ final class AnkiLink implements LocalServer.Anki {
         }
     }
 
+    /** 0 if this AnkiDroid is too old to tell. */
+    private long cardId(String note, String ord) {
+        try { return Long.parseLong(one(card(note, ord), "_id")); }
+        catch (RuntimeException e) { return 0; }
+    }
+
     /** "" if this AnkiDroid is too old to tell. */
     private String state(String note, String ord) {
         try (Cursor c = screen.getContentResolver().query(card(note, ord), STATE, null, null, null)) {
@@ -185,20 +214,28 @@ final class AnkiLink implements LocalServer.Anki {
     @Override
     public JSONObject answer(JSONObject rating) throws LocalServer.Refused, JSONException {
         connect();
-        String note = String.valueOf(Long.parseLong(rating.getString("note"))), ord = String.valueOf(rating.getInt("ord"));
+        String note = String.valueOf(Long.parseLong(rating.getString("note"))), ord = String.valueOf(rating.getInt("ord")), tab = rating.getString("tab");
+        long deck = Long.parseLong(rating.getString("deck")), ms = rating.getLong("ms");
+        int ease = ease(rating.getBoolean("good"), rating.getInt("buttons"));
         try {
             String before = state(note, ord);
             if (!before.equals(rating.getString("state"))) return new JSONObject().put("stale", true);
             ContentValues v = new ContentValues();
             v.put("note_id", Long.parseLong(note));
             v.put("ord", Integer.parseInt(ord));
-            v.put("answer_ease", ease(rating.getBoolean("good"), rating.getInt("buttons")));
-            v.put("time_taken", rating.getLong("ms"));
+            v.put("answer_ease", ease);
+            v.put("time_taken", ms);
             int done = screen.getContentResolver().update(SCHEDULE, v, null, null);
             // AnkiDroid hides its own errors here and says it worked, so look at the card.
             if (done < 1 || (!before.isEmpty() && before.equals(state(note, ord)))) throw new LocalServer.Refused("AnkiDroid didn't save that answer. Try again.");
         } catch (RuntimeException e) {
             throw trouble(e);
+        }
+        // AnkiDroid has the rating now, so trouble with the log may not look like a failed rating.
+        try { StudyLog.get(screen).rated(tab, deck, cardId(note, ord), ease, ms); }
+        catch (RuntimeException e) {
+            Log.e("Manabou", "A rating wasn't logged", e);
+            return new JSONObject().put("unlogged", true);
         }
         return new JSONObject();
     }

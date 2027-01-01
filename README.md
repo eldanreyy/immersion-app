@@ -8,7 +8,7 @@ The bar at the bottom has three buttons.
 | --- | --- |
 | **Home** | Three tabs: VOCABS and LISTENING show the due cards of two AnkiDroid decks, one per screen. SHADOWING is coming soon. |
 | **+** | Download a YouTube video, go on with one you have, or look up a word and save it as a Lapis card |
-| **Profile** | Settings, behind the gear. Stats are coming later. |
+| **Profile** | Your study stats, and Settings behind the gear. |
 
 Practicing videos line by line is in Settings, under Lines and Boxes.
 

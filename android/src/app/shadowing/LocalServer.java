@@ -45,8 +45,10 @@ final class LocalServer {
         JSONArray vocab() throws Refused, JSONException;
         /** The deck's name and counts, and the card AnkiDroid would show now, if any: both sides and the note type's CSS. */
         JSONObject next(String deck) throws Refused, JSONException;
-        /** Rates a card from next(). Says "stale" if the card was answered elsewhere since then. */
+        /** Rates a card from next(). Says "stale" if the card was answered elsewhere since then, and "unlogged" if the stats missed it. */
         JSONObject answer(JSONObject rating) throws Refused, JSONException;
+        /** How many cards of the VOCABS deck are mature: {count}. Also kept as the count of today. */
+        JSONObject known() throws Refused, JSONException;
         /** Saves a word, {deck, fields}, as a new Lapis note in that deck. Says "had" if the deck has the word already. */
         JSONObject add(JSONObject word) throws Refused, JSONException;
         /** Asks AnkiDroid to sync with AnkiWeb. Nobody tells how the sync itself ends. */
@@ -55,6 +57,13 @@ final class LocalServer {
         JSONObject media(boolean pick) throws Refused, JSONException;
         /** A picture or sound from that folder. */
         FileInputStream file(String name) throws IOException;
+    }
+
+    /** The log behind the stats in Profile. */
+    interface Study {
+        JSONObject stats() throws Refused, JSONException;
+        /** Saves how long a video has played in Watch: {start, video, title, ms, words}. The same start means the same session. */
+        void watched(JSONObject session) throws Refused, JSONException;
     }
 
     /** yt-dlp and ffmpeg. Both calls take seconds, and more right after an install. */
@@ -69,6 +78,7 @@ final class LocalServer {
 
     volatile Anki anki;
     volatile Tools tools;
+    volatile Study study;
     /** What the page must show to use the downloads in the AndroidApp bridge. Other sites in the page can't read it here. */
     volatile String pass = "";
 
@@ -301,6 +311,11 @@ final class LocalServer {
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
             return;
         }
+        if (q.path.equals("/api/stats") || q.path.equals("/api/anki/known")) {
+            try { reply(q, 200, q.path.endsWith("stats") ? study.stats() : anki().known()); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
         if (q.path.equals("/api/anki/next") || q.path.equals("/api/anki/media")) {
             try {
                 if (q.path.endsWith("media")) { reply(q, 200, anki().media(false)); return; }
@@ -497,6 +512,12 @@ final class LocalServer {
         if (q.path.equals("/api/anki/answer") || q.path.equals("/api/anki/media")) {
             try { reply(q, 200, q.path.endsWith("media") ? anki().media(true) : anki().answer(new JSONObject(body(q)))); }
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
+        if (q.path.equals("/api/stats/watch")) {
+            try { study.watched(new JSONObject(body(q))); }
+            catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            reply(q, 200, new JSONObject());
             return;
         }
         if (q.path.equals("/api/anki/add")) {
