@@ -48,9 +48,29 @@ The app finds updates through the releases on GitHub, so a release reaches every
 
 Attach only that one `.apk`. Never delete and remake a release with a version that phones already have. The first version with the updater has to be installed by hand.
 
+## Workflow: standing rules from the user
+
+1. **After every change to the app,** build the debug APK, install it on the running emulator and launch it (commands below). If no emulator is running, start it; if that fails, say so and never report the change as tested on it.
+2. **After each feature or fix works,** make a local git commit with a clear message (see Updates under "Before adding a feature"). **Never push unless the user says "push".** That covers `gh release create` too, as it publishes.
+3. **When the user says "push"** at the end of a session, push to GitHub and make the release APK: all of "Cut a release".
+
+There is no Gradle, so no `gradlew installDebug`; `build.py` does its job. Run this in Git Bash, as PowerShell doesn't find `git` on this PC and the version then becomes a date:
+
+```bash
+SDK="$LOCALAPPDATA/Android/Sdk"; APK="$TEMP/manabou-emulator.apk"
+"$SDK/emulator/emulator.exe" -avd Medium_Phone_API_37.0    # only if none is running; in the background
+"$SDK/platform-tools/adb.exe" -e wait-for-device
+python android/build.py --debug --abi x86_64 --out "$APK" &&
+"$SDK/platform-tools/adb.exe" -e install -r "$APK" &&
+"$SDK/platform-tools/adb.exe" -e shell am start -S -n app.shadowing/.MainActivity
+```
+
+- `-e` means the emulator only. Never install this APK on the phone or attach it to a release: it is a debug build for x86_64.
+- The emulator's AnkiDroid holds a test collection. Never log it in to the user's AnkiWeb account: test ratings would sync into the real collection.
+
 ## Test
 
-There are no automated tests. Check changes in a browser, including a refresh to confirm that uploads come back. Cards need AnkiDroid, so check those on the phone. A browser's simulated 2x screen draws the card's frame at half its size; that isn't a bug of the page.
+There are no automated tests. Check changes in a browser, including a refresh to confirm that uploads come back, and in the emulator. Cards need AnkiDroid, so check those in the emulator with its test collection. A browser's simulated 2x screen draws the card's frame at half its size; that isn't a bug of the page.
 
 ## Where things are saved
 
