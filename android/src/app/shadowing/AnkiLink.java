@@ -73,7 +73,8 @@ final class AnkiLink implements LocalServer.Anki {
         if (allowed()) return;
         asking = new CountDownLatch(1);
         screen.runOnUiThread(() -> screen.requestPermissions(new String[] {PERMISSION}, ASK));
-        try { asking.await(2, TimeUnit.MINUTES); }
+        // No time limit: Android always reports when the question closes, and close() ends the wait too.
+        try { asking.await(); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         if (!allowed()) throw new LocalServer.Refused("Manabou isn't allowed to use AnkiDroid yet. Try again and tap Allow. If no question appears, allow it in the phone's Settings, under Apps, Manabou, Permissions.");
     }
