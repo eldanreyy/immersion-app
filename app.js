@@ -873,7 +873,7 @@ function openPanel(p,fromBack,first){
   if(panel===HOME){sync();dropCard()}closeWatch();hush();panel=p;deeper();stopRec();stop();$('app').classList.toggle('watch',p==='watch');$('app').classList.toggle('home',p===HOME);$('feed').inert=!!p;$('tabs').inert=!['',HOME].includes(p);drawTabs();
   document.querySelectorAll('.panel').forEach(e=>e.hidden=e.id!=='p-'+p);
   document.querySelectorAll('nav [data-p]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(UP[p]?'profile':p)));
-  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel(first);else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();if(p==='profile')drawStats();
+  if(p==='lines')drawList();if(p==='boxes')drawBoxes();if(p==='set'){drawSet();drawDicts();showYtdlp();drawKeys();drawDecks()}if(p===HOME)openCards(true);if(p==='watch')showReel(first);else fit();if(p==='vocab')openVocab();if(p==='updates')drawUpdates();if(p==='profile')drawStats();
   if(!p&&audio.el&&feed[at])playLine();
 }
 addEventListener('popstate',()=>{
@@ -1054,7 +1054,7 @@ $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;const id=ytId(e.target.value);
 /* ---- watch ---- */
 /* Laid out like the feed: one video per swipe, played whole, with subtitles. The videos are the library of YouTube videos, newest first,
    and the saved video of the current set. The list, where videos are added, is behind a button.
-   The saved video uses the set's script. YouTube uses the video's own subtitles, and doesn't play without Japanese ones made by a person.
+   The saved video uses the set's script. YouTube uses the video's own subtitles, those made by a person first, and plays without them too.
    S.lib holds {id, title, len, ja, en, at, err}, newest first; ja and en are 'yes', 'auto' or 'no'. It belongs to no set.
    S.filmSpeed is the player's speed. S.noSubs says what is hidden: {ja: all lines, en: the English, furi: the furigana}.
    S.seen is the last video played, where Watch opens. S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
@@ -1088,7 +1088,7 @@ function drawLib(){
     const say=(l,x)=>tags.append(h('span',x==='yes'?'yes':'',x==='yes'?l+' ✓':x==='auto'?l+': auto-generated only':'No '+l));
     if(len)tags.append(h('span','',long(len)));if(err)tags.append(h('span','',err));else if(ja){say('Japanese',ja);say('English',en)}else tags.append(h('span','','Not checked yet'));
     if(stop>5)t.append(h('small','','Stopped at '+long(stop)));
-    t.append(tags);b.append(p,t);b.onclick=go;li.append(b);if(ja&&ja!=='yes')li.className='off';
+    t.append(tags);b.append(p,t);b.onclick=go;li.append(b);if(err)li.className='off';
     if(id&&pass){
       if(dl.videos.some(d=>d.id===id))tags.append(h('span','yes','Downloaded'));
       else if(dl.now?.id!==id){const x=h('button','drop','↓');x.setAttribute('aria-label','Download '+name);x.onclick=()=>download(id);li.append(x)}
@@ -1112,8 +1112,8 @@ let reel=[],rat=-1;
 const keyOf=v=>v.own?'own':v.clip?'clip:'+v.clip:v.id,nameOf=v=>v.own?cur().name:v.title||'YouTube video '+v.id;
 function reelVideos(){
   const out=ownFilm()?[{own:true}]:[],lib=library();
-  for(const v of lib){const d=dl.videos.find(d=>d.id===v.id);if(d?d.ja:srv&&!v.err&&(!v.ja||v.ja==='yes'))out.push(v)}
-  for(const d of dl.videos)if(d.ja&&!lib.some(v=>v.id===d.id))out.push(d);
+  for(const v of lib){const d=dl.videos.find(d=>d.id===v.id);if(d||srv&&!v.err)out.push(v)}
+  for(const d of dl.videos)if(!lib.some(v=>v.id===d.id))out.push(d);
   return out;
 }
 /* Opens on the given video, or on the last one played. */
@@ -1148,16 +1148,17 @@ function fail(m){const c=reel[rat];closeWatch();if(c)c.msg.textContent=m}
 /* Downloads, only in the Android app: Downloader.java does the work, and the page asks how far it is.
    YouTube's player can reach AndroidApp too, so each call shows the pass, which only this page can get. */
 let pass='',dl={videos:[],clips:[]},dlT=null;
-async function openDl(){if(!droid||!srv)return;try{pass=pass||(await ask('pass')).pass}catch(e){return}readDl(true)}
+async function openDl(){if(!droid||!srv)return;try{pass=pass||(await ask('pass')).pass;keys=keys||await ask('keys')}catch(e){return}readDl(true)}
 function readDl(redraw){
   clearTimeout(dlT);const old=dl;dl={videos:[],clips:[],...JSON.parse(droid.downloads(pass))};
-  const busy=!!dl.now||!!dl.cutting;if(loading!==busy){loading=busy;awake(wake)}
+  /* Work on subtitles that waits for a limit doesn't keep the screen on. */
+  const making=dl.videos.filter(d=>d.subs&&!d.subs.problem),busy=!!dl.now||!!dl.cutting||making.some(d=>!d.subs.waiting);if(loading!==busy){loading=busy;awake(wake)}
   if(old.cutting&&!dl.cutting)$('clipMsg').textContent=dl.clipProblem||'Saved. It\'s under List, in Clips.';
   document.querySelectorAll('#clipBox .go').forEach(b=>b.disabled=!!dl.cutting);
   if(old.now&&!dl.now&&dl.videos.some(d=>d.id===old.now.id))status('Downloaded.');
   if(listOpen()){if(redraw||old.now?.id!==dl.now?.id||old.cutting!==dl.cutting)drawLib();else drawNow()}
-  if(loading)dlT=setTimeout(readDl,700);
-  drawNew();
+  if(loading||making.length)dlT=setTimeout(readDl,loading?700:5000);
+  drawNew();if(film)checkSubs();
 }
 function download(id){
   const no=droid.download(pass,'https://www.youtube.com/watch?v='+id);if(no)status(no);readDl(true);if(!no)$('dlNow').scrollIntoView({block:'center'});
@@ -1177,8 +1178,8 @@ function drawDl(){
     li.append(t,x);return li;
   },mb=n=>n<1e6?Math.max(1,Math.round(n/1024))+' KB':Math.round(n/1048576)+' MB';
   $('dlList').replaceChildren(...dl.videos.map(d=>{
-    const subs=[d.ja&&'Japanese',d.en&&'English'].filter(Boolean).join(' and ');
-    return row(d.title,long(d.length)+' · '+mb(d.size)+' · '+(subs?subs+' subtitles':'no subtitles')+(d.subsFailed?' (YouTube refused some)':''),()=>showReel(library().find(v=>v.id===d.id)||d),()=>droid.removeDownload(pass,d.id));
+    const subs=d.ai?'AI':[d.ja&&'Japanese',d.en&&'English'].filter(Boolean).join(' and ');
+    return row(d.title,long(d.length)+' · '+mb(d.size)+' · '+(subs?subs+' subtitles':'no subtitles')+(d.subsFailed&&!subs?' (YouTube refused them)':''),()=>showReel(library().find(v=>v.id===d.id)||d),()=>droid.removeDownload(pass,d.id));
   }));
   $('clipsBox').hidden=!dl.clips.length;
   $('clipList').replaceChildren(...dl.clips.map(c=>row(c.title,tenth(c.start)+' to '+tenth(c.end)+' · '+(c.name.endsWith('m4a')?'Sound':'Video')+' · '+mb(c.size),()=>showReel({clip:c.name,title:c.title}),()=>droid.removeClip(pass,c.name))));
@@ -1188,34 +1189,37 @@ $('dlStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
 /* The subtitles of a YouTube video: {ja, en}, each a list of {s, e, x}. server.py fetches them, because YouTube doesn't let pages do it. */
 const caps={},timedText=(t,more='')=>ask('captions?url='+encodeURIComponent(t.url.replace(/&fmt=\w+/,'')+'&fmt=json3'+more));
 async function ask(path,method='GET',body){const r=await fetch('api/'+path,{method,body}),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
+/* YouTube's own format (json3) as lines. Auto-generated lines overlap, so there each one ends where the next starts. */
+function timedLines(x){
+  const all=[],L=x.events||[];
+  for(const v of L){
+    const x=(v.segs||[]).map(g=>g.utf8||'').join('').replace(/[\u200b-\u200f\ufeff]/g,'').trim(),s=v.tStartMs/1000,last=all.at(-1);if(!x)continue;
+    if(last?.s===s){last.x+='\n'+x;last.e=Math.max(last.e,s+v.dDurationMs/1000)}else all.push({s,e:s+(v.dDurationMs||4000)/1000,x});
+  }
+  all.sort((a,b)=>a.s-b.s);if(L.some(v=>v.aAppend))all.forEach((l,i)=>{if(all[i+1])l.e=Math.min(l.e,all[i+1].s)});return all;
+}
 async function captions(video){
   const id=video.id;if(caps[id])return caps[id];
-  const tracks=await look(video),pick=l=>tracks.find(t=>!t.auto&&t.lang.split('-')[0]===l),ja=pick('ja'),en=pick('en');
-  if(!ja)throw new Error(tracks.some(t=>t.lang.startsWith('ja'))?'This YouTube video only has auto-generated Japanese subtitles, so it isn\'t played.':'This YouTube video has no Japanese subtitles, so it isn\'t played.');
-  const get=async(t,more='')=>{
-    const all=[];
-    for(const v of (await timedText(t,more)).events||[]){
-      const x=(v.segs||[]).map(g=>g.utf8||'').join('').replace(/[\u200b-\u200f\ufeff]/g,'').trim(),s=v.tStartMs/1000,last=all.at(-1);if(!x)continue;
-      if(last?.s===s){last.x+='\n'+x;last.e=Math.max(last.e,s+v.dDurationMs/1000)}else all.push({s,e:s+(v.dDurationMs||4000)/1000,x});
-    }
-    return all.sort((a,b)=>a.s-b.s);
-  };
-  const c={ja:await get(ja),en:[]};if(!c.ja.length)throw new Error('YouTube\'s Japanese subtitles for this video are empty, so it isn\'t played.');
+  const tracks=await look(video),pick=(l,auto)=>tracks.find(t=>t.auto===auto&&t.lang.split('-')[0]===l),ja=pick('ja',false)||pick('ja',true),en=pick('en',false);
+  if(!ja)return caps[id]={ja:[],en:[]};
+  const get=async(t,more='')=>timedLines(await timedText(t,more)),c={ja:await get(ja),en:[]};
   /* Without English subtitles, YouTube's translation of the Japanese ones. It often refuses that. */
   try{c.en=await(en?get(en):get(ja,'&tlang=en'))}catch(e){}
   return caps[id]=c;
 }
-/* What YouTube heard, as [[seconds, text], …]. Only used for when each word is said; the text shown is always the one made by a person. */
+/* What YouTube heard, as [[seconds, text], …]. Only used for when each word is said. */
 async function heardAt(id){
   const t=(await look({id})).find(t=>t.auto&&t.lang.split('-')[0]==='ja');if(!t)return[];
   return((await timedText(t)).events||[]).flatMap(v=>(v.segs||[]).map(g=>[(v.tStartMs+(g.tOffsetMs||0))/1000,g.utf8||''])).filter(g=>g[1].trim());
 }
-/* The saved subtitles of a downloaded video, in the same form as captions(). */
+/* The saved subtitles of a downloaded video, in the same form as captions(). The ones Subtitler.java made come first, unless S.ytSubs
+   has the video; those have the English in each line, and heard, like heardAt(). */
 async function savedCaptions(id){
   const d=dl.videos.find(d=>d.id===id),c={ja:[],en:[]},sec=t=>t.split(':').reduce((a,x)=>a*60+ +x,0);
-  if(!d.ja)throw new Error(d.subsFailed?'YouTube refused the subtitles when this was downloaded. Delete it and download it again.':'This video has no Japanese subtitles made by a person, so it isn\'t played.');
-  for(const l of ['ja','en'])if(d[l]){
-    const r=await fetch('videos/'+id+'/'+l+'.vtt');if(!r.ok)throw new Error('The saved subtitles couldn\'t be read. Delete the download and get it again.');
+  const file=async n=>{const r=await fetch('videos/'+id+'/'+n);if(!r.ok)throw new Error('The saved subtitles couldn\'t be read. Delete the download and get it again.');return r};
+  if(d.ai&&!S.ytSubs?.[id]){const x=await(await file('ai.json')).json();return{ja:x.lines,heard:x.words}}
+  if(d.ja)for(const l of ['ja','en'])if(d[l]){
+    const r=await file(l+(d.json3?'.json3':'.vtt'));if(d.json3){c[l]=timedLines(await r.json());continue}
     for(const b of (await r.text()).replace(/\r/g,'').split(/\n\n+/)){
       const m=b.match(/^(?:.*\n)?([\d:.]+) --> ([\d:.]+).*\n([^]+)/);if(!m)continue;
       const x=m[3].replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g,(_,e)=>({amp:'&',lt:'<',gt:'>',nbsp:' '})[e]||'').replace(/[\u200b-\u200f\ufeff]/g,'').trim();
@@ -1232,13 +1236,14 @@ async function play(c){
   if(clip)cap={ja:[],en:[]};
   else if(!own){
     if(!got&&!srv){fail('YouTube only plays here when the app is opened with start.bat.');return}
-    if(!got&&!caps[id])c.msg.textContent='Looking for Japanese subtitles…';
-    try{cap=await(got?savedCaptions(id):captions(video))}catch(e){if(turn===asked)fail(why(e));return}
-    if(turn!==asked)return;if(!cap.en.length)status('This video has no English subtitles.');video.at=Date.now();
+    if(!got&&!caps[id])c.msg.textContent='Looking for subtitles…';
+    /* Without subtitles it plays too, unless YouTube says that the video itself doesn't. */
+    try{cap=await(got?savedCaptions(id):captions(video))}catch(e){if(turn!==asked)return;if(!got&&video.err){fail(why(e));return}cap={ja:[],en:[]};status(why(e))}
+    if(turn!==asked)return;if(!got&&cap.ja.length&&!cap.en.length)status('This video has no English subtitles.');video.at=Date.now();
   }
   c.msg.textContent='';c.name.textContent=$('filmName').textContent=nameOf(video);
   const p=$('player');c.el.append(p);c.el.classList.add('live');p.hidden=false;p.className=file?'':'yt';v.hidden=!file;$('stage').style.aspectRatio='';
-  const f=film={log:{start:Date.now(),video:own?'own:'+S.set:id||clip.slice(0,11),title:nameOf(video),ms:0,words:0},tick:performance.now(),t:null,id:got?id:null,cues:own?lines():cap.ja};drawLines(cap?.en);cutLines(key,id);
+  const f=film={log:{start:Date.now(),video:own?'own:'+S.set:id||clip.slice(0,11),title:nameOf(video),ms:0,words:0},tick:performance.now(),t:null,id:got?id:null,yt:id,cues:own?lines():cap.ja,said:cap?.heard,en:cap?.en?.length};if(got)f.subs=subsOf();drawLines(cap?.en);cutLines(key,id);
   if(file){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
@@ -1290,16 +1295,16 @@ function drawLines(en){
   $('lines').replaceChildren(...f.rows);$('lines').scrollTop=0;f.jumpy=true;movedAt=0;
 }
 async function cutLines(key,id){
-  const f=film,L=f.cues.map(l=>({s:l.s,e:l.e,x:textOf(l)})),src=JSON.stringify(L);if(!L.length)return;f.key='words:'+key;
-  let c=await idbGet(f.key);if(film!==f)return;if(c?.src!==src)c=null;
+  const f=film,cues=f.cues,gone=()=>film!==f||f.cues!==cues,L=cues.map(l=>({s:l.s,e:l.e,x:textOf(l)})),src=JSON.stringify(L);if(!L.length)return;f.key='words:'+key;
+  let c=await idbGet(f.key);if(gone())return;if(c?.src!==src)c=null;
   if(c){f.words=c;markNew();drawWordsOf()}if(c?.timed)return;
-  const heard=!id?[]:srv?await Promise.race([heardAt(id).catch(()=>null),wait(5000)]):null;if(film!==f||(c&&!heard))return;
+  const heard=f.said||(!id?[]:srv?await Promise.race([heardAt(id).catch(()=>null),wait(5000)]):null);if(gone()||(c&&!heard))return;
   let cuts;
   try{
     const w=new Worker('words.js');
     try{cuts=await new Promise((res,rej)=>{w.onmessage=e=>res(e.data);w.onerror=rej;w.postMessage({lines:L,heard:heard||[]})})}finally{w.terminate()}
   }catch(e){}
-  if(film!==f)return;
+  if(gone())return;
   if(cuts){f.words={src,cuts,timed:!!heard};idbPut(f.key,f.words)}
   /* Opened as a file, there is no worker: the browser's own splitter, without furigana. */
   else f.words={cuts:L.map(l=>{const at=[...new Set([0,...starts(l.x)])];return at.map((a,i)=>{const x=l.x.slice(a,at[i+1]);return{x,b:x,c:KANJI.test(x)?1:0,f:[[x,'']],t:l.s+(l.e-l.s)*a/l.x.length}})})};
@@ -1375,8 +1380,9 @@ function setFull(on){full=on;$('app').classList.toggle('full',on);droid.fullscre
 function wakeCtl(){clearTimeout(idleT);$('player').classList.remove('idle');idleT=setTimeout(()=>{if(film&&!halted())$('player').classList.add('idle')},3000)}
 function startCtl(){
   drawSpeed();$('cClip').hidden=!film.id;clipping(false);$('cSeek').value=0;$('cSeek').style.setProperty('--p','0%');
-  $('cPrev').disabled=$('cNext').disabled=$('cSubs').disabled=!film.cues.length;drawSubs();drawLoop();wakeCtl();
+  $('moreBtn').hidden=!film.id;moreOpen(false);drawCues();wakeCtl();
 }
+function drawCues(){$('cPrev').disabled=$('cNext').disabled=$('cSubs').disabled=!film.cues.length;drawSubs();drawLoop();drawMaking()}
 const HIDE={cSubs:'ja',cEn:'en',cFuri:'furi'};
 function drawSubs(){for(const b in HIDE){const off=!!S.noSubs?.[HIDE[b]];$(b).setAttribute('aria-pressed',!off);$('lines').classList.toggle('no-'+HIDE[b],off)}$('lines').hidden=!!S.noSubs?.ja;film.jumpy=true}
 const drawLoop=()=>film.rows.forEach((li,i)=>li.classList.toggle('loop',film.cues[i]===film.loop));
@@ -1405,9 +1411,60 @@ $('cSeek').oninput=()=>{if(film){film.drag=true;wakeCtl()}};$('cSeek').onchange=
 $('cSpeed').onclick=()=>{
   S.filmSpeed=SPEEDS[(SPEEDS.indexOf(S.filmSpeed)+1)%SPEEDS.length];persist();drawSpeed();const v=$('film');if(film.frame)tell({event:'command',func:'setPlaybackRate',args:[S.filmSpeed]});else v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl();
 };
-for(const b in HIDE)$(b).onclick=()=>{S.noSubs={...S.noSubs,[HIDE[b]]:!S.noSubs?.[HIDE[b]]};persist();drawSubs();wakeCtl()};
+for(const b in HIDE)$(b).onclick=()=>{S.noSubs={...S.noSubs,[HIDE[b]]:!S.noSubs?.[HIDE[b]]};persist();drawSubs();drawMaking();wakeCtl()};
 /* Where the buttons lie on the picture, the first tap only shows them. */
 $('film').onclick=()=>{if(!film)return;if($('player').classList.contains('idle')&&low.matches)wakeCtl();else flip()};
+
+/* ---- subtitles made with Groq and DeepL ---- */
+/* Only in the Android app, for downloaded videos: Subtitler.java does the work, and d.subs says how far it is ({stage, percent, problem, waiting, what}).
+   keys says which API keys are saved, {groq, deepl}; the page never gets the keys. S.ytSubs holds the videos that show YouTube's subtitles
+   although there are generated ones. f.subs is what the lines on screen were made from. */
+let keys=null;
+const downOf=()=>dl.videos.find(d=>d.id===film?.id),subsOf=()=>{const d=downOf();return d?[S.ytSubs?.[d.id]?0:d.ai,d.ja,d.en].join():''};
+/* New subtitles appear without stopping the video. */
+async function checkSubs(){
+  const f=film,now=subsOf();if(now===f.subs||!now){drawMaking();return}
+  f.subs=now;let cap;try{cap=await savedCaptions(f.id)}catch(e){status(why(e));return}
+  if(film!==f||f.subs!==now)return;
+  f.cues=cap.ja;f.said=cap.heard;f.en=cap.en?.length;f.words=f.loop=null;drawLines(cap.en);drawCues();cutLines('yt:'+f.id,f.id);
+}
+/* Under the title: the work that is going on, or what is missing, with a button for it. */
+function drawMaking(){
+  const f=film,d=downOf(),n=d?.subs,put=(e,x)=>{if(e.textContent!==x)e.textContent=x};let t='',b='',go=null;
+  const noEn=f.cues.length&&(f.said?f.cues.some(l=>l.en==null):d?.json3&&!f.en);
+  if(!f.yt){}
+  else if(n&&!n.problem)t=n.stage+(n.percent>=0?' '+Math.floor(n.percent)+'%':'');
+  else if(n){t=n.problem;[b,go]=/Settings/.test(t)?['Open Settings',toKeys]:['Try again',()=>makeSubs(n.what)]}
+  else if(!f.cues.length){
+    t='No subtitles yet.';
+    if(d){b='Generate';go=()=>makeSubs('ja');if(!keys?.groq)t+=' Add a Groq API key in Settings to generate them.'}
+    else if(droid){t=dl.now?.id===f.yt?'Downloading the video…'+(dl.now.percent>=0?' '+Math.floor(dl.now.percent)+'%':''):t+' Download the video to generate them.';if(!dl.now){b='Download';go=()=>download(f.yt)}}
+  }else if(noEn&&!S.noSubs?.en){t='No English yet.'+(keys?.deepl?'':' Add a DeepL API key in Settings to translate.');b='Translate';go=()=>makeSubs('en')}
+  $('making').hidden=!t;put($('makeMsg'),t);put($('makeBtn'),b);$('makeBtn').hidden=!b;$('makeBtn').onclick=go;
+  const p=$('makeBar');p.hidden=!n||!!n.problem||n.waiting;if(n?.percent>=0)p.value=n.percent;else p.removeAttribute('value');
+  $('aiTag').hidden=!(f.said||d?.enAi);put($('aiTag'),f.said?'AI':'AI English');
+  $('again').disabled=!!n&&!n.problem&&!n.waiting;$('whose').hidden=!(d?.ai&&d.ja);put($('whose'),S.ytSubs?.[f.id]?'Show the AI subtitles':'Show YouTube\'s subtitles');
+}
+async function makeSubs(what){
+  const id=film.id;moreOpen(false);if(!keys?.[what==='en'?'deepl':'groq']){toKeys();return}
+  try{await ask('subs/'+id,'PUT',what);if(what==='ja'&&S.ytSubs?.[id]){delete S.ytSubs[id];persist()}}catch(e){status(why(e))}
+  readDl();
+}
+function toKeys(){openPanel('set');$('keysBox').scrollIntoView()}
+function moreOpen(on){$('moreBox').hidden=!on;$('moreBtn').setAttribute('aria-expanded',on)}
+$('moreBtn').onclick=()=>moreOpen($('moreBox').hidden);$('again').onclick=()=>makeSubs('ja');
+$('whose').onclick=()=>{const id=film.id;S.ytSubs={...S.ytSubs,[id]:!S.ytSubs?.[id]};persist();moreOpen(false);checkSubs()};
+/* The keys in Settings. Each field only takes a new key; what is saved never comes back. */
+$('keysBox').hidden=!droid;
+async function drawKeys(){
+  if(!droid||!srv)return;try{keys=await ask('keys')}catch(e){$('keysMsg').textContent=why(e);return}
+  for(const k of ['groq','deepl']){const f=$(k+'Form');f.elements.key.value='';f.elements.key.placeholder=keys[k]?'Saved. Paste another one to replace it.':'Not set';f.querySelector('[type=button]').hidden=!keys[k]}
+}
+for(const k of ['groq','deepl']){
+  const f=$(k+'Form'),name=k==='groq'?'Groq':'DeepL',save=async(x,said)=>{try{await ask('keys','PUT',JSON.stringify({[k]:x}));await drawKeys();$('keysMsg').textContent=said}catch(e){$('keysMsg').textContent=why(e)}};
+  f.onsubmit=e=>{e.preventDefault();const x=f.elements.key.value.trim();if(x)save(x,'The '+name+' key is saved.');else $('keysMsg').textContent='Paste the key first.'};
+  f.querySelector('[type=button]').onclick=()=>save('','The '+name+' key is removed.');
+}
 
 /* Cutting a clip out of a downloaded video. Downloader.java adds 0.25 s on both sides, so Listen does too. */
 const drawCut=()=>document.querySelectorAll('.cut').forEach(r=>r.querySelector('b').textContent=tenth(cut[r.dataset.k]));
@@ -1446,7 +1503,7 @@ $('filmUrl').oninput=async e=>{
   e.target.value='';if(library().some(v=>v.id===id)){msg.textContent='That video is already in your library.';return}
   const v=addVideo(id);persist();drawLib();if(!srv){msg.textContent='Added. Open the app with start.bat to check and play it.';return}
   msg.textContent='Added. Checking its subtitles…';
-  try{await look(v);msg.textContent=v.ja==='yes'?'Added. Tap it to play.':'Added, but it can\'t be played: '+(v.ja==='auto'?'its Japanese subtitles are only auto-generated.':'it has no Japanese subtitles.')}catch(x){msg.textContent='Added, but it couldn\'t be checked. '+why(x)}
+  try{await look(v);msg.textContent='Added. Tap it to play.'}catch(x){msg.textContent='Added, but it couldn\'t be checked. '+why(x)}
   if(listOpen()){drawLib();$('backBtn').hidden=!reelVideos().length}
 };
 $('filmFile').onchange=e=>{
@@ -1495,9 +1552,9 @@ $('newForm').onsubmit=async e=>{
   e.preventDefault();const id=ytId($('newUrl').value),msg=$('newMsg'),b=$('newGo');if(b.disabled)return;
   if(!id){msg.textContent='That doesn\'t look like a YouTube video link.';return}
   const have=dl.videos.find(d=>d.id===id);if(have){openVideo(have);return}
-  /* Watch doesn't play videos without Japanese subtitles, so those aren't downloaded. If YouTube doesn't tell, yt-dlp still tries. */
-  const old=library().find(v=>v.id===id),v=old||{id,at:Date.now()};let no='';b.disabled=true;msg.textContent='Looking for Japanese subtitles…';
-  try{await look(v);if(v.ja!=='yes')no=v.ja==='auto'?'This video only has auto-generated Japanese subtitles, so Watch can\'t play it.':'This video has no Japanese subtitles, so Watch can\'t play it.'}catch(x){if(!droid)no=why(x)}
+  /* If YouTube doesn't answer here, yt-dlp still tries. */
+  const old=library().find(v=>v.id===id),v=old||{id,at:Date.now()};let no='';b.disabled=true;msg.textContent='Asking YouTube…';
+  try{await look(v)}catch(x){if(!droid)no=why(x)}
   b.disabled=false;msg.textContent=no;if(no)return;if(!library().some(x=>x.id===id))library().unshift(v);persist();
   if(!droid){if(view==='new')openVideo(v);return}
   msg.textContent=droid.download(pass,'https://www.youtube.com/watch?v='+id);readDl(true);
@@ -1520,7 +1577,7 @@ function drawMine(){
     const none=()=>{const e=h('span','no');e.append(icon('play'));return e};let p=none();
     if(v.id&&pics.has(v.id))p=pics.get(v.id);
     else if(v.id){p=h('img');p.dataset.id=v.id;p.alt='';p.loading='lazy';p.decoding='async';p.draggable=false;p.onerror=()=>p.replaceWith(none());p.src='https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg'}
-    t.append(h('small','',[len&&long(len),at>5?'Stopped at '+long(at):'Not started',droid&&!v.ja&&'No Japanese subtitles'].filter(Boolean).join(' · ')));
+    t.append(h('small','',[len&&long(len),at>5?'Stopped at '+long(at):'Not started',droid&&(v.ai?'AI subtitles':!v.ja&&'No subtitles yet')].filter(Boolean).join(' · ')));
     b.append(p,t);b.onclick=()=>openVideo(v);li.append(b);
     if(droid)held(b,()=>{
       const yes=h('button','chip','Delete'),no=h('button','chip','Keep');no.onclick=drawMine;

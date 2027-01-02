@@ -43,7 +43,7 @@ With Python 3 installed, double-click `start.bat`. The AnkiDroid tabs work only 
 
 ## Privacy
 
-There are no analytics and no accounts. Cards, recordings and progress stay on your device. The app goes online only for YouTube videos and subtitles, its font, yt-dlp, and its own updates from GitHub.
+There are no analytics and no accounts. Cards, recordings and progress stay on your device. The app goes online only for YouTube videos and subtitles, its font, yt-dlp, and its own updates from GitHub. If you add API keys for AI subtitles, the sound of a video goes to Groq and its lines go to DeepL.
 
 ## Development
 

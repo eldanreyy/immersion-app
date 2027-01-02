@@ -28,7 +28,8 @@ import org.json.JSONObject;
 /**
  * Runs yt-dlp and ffmpeg, which the youtubedl-android library brings along as programs.
  * Each downloaded video is a folder in "videos", named after its YouTube id, with video.mp4, info.json and,
- * if YouTube has them, ja.vtt and en.vtt. While it downloads, the folder's name ends in ".part".
+ * if YouTube has them, ja.json3 and en.json3 (ja.vtt and en.vtt in older downloads). While it downloads, the
+ * folder's name ends in ".part". Subtitler adds what YouTube doesn't have.
  * Clips are in "clips", so they stay when their video is deleted. Beside each one is a .json with its title and times.
  * Everything here waits, so never call it on the screen's thread.
  */
@@ -52,6 +53,7 @@ final class Downloader implements LocalServer.Tools {
 
     private final Context app;
     private final File videos, clips;
+    volatile Subtitler subtitler;
     private final Object jobs = new Object();
     private volatile Job job;
     private volatile String problem = ""; // why the last download failed
@@ -74,7 +76,7 @@ final class Downloader implements LocalServer.Tools {
     }
 
     /** Does nothing once it has worked. A second caller waits for the first. */
-    private synchronized void start() throws LocalServer.Refused {
+    synchronized void start() throws LocalServer.Refused {
         try {
             YoutubeDL.getInstance().init(app);
             FFmpeg.getInstance().init(app);
@@ -225,12 +227,13 @@ final class Downloader implements LocalServer.Tools {
             // The original language, at most 480p (the short side), in the formats every phone plays.
             .addOption("-S", "lang,res:480,vcodec:h264,acodec:aac")
             .addOption("--merge-output-format", "mp4").addOption("--remux-video", "mp4")
-            // Only subtitles made by a person, like Watch.
-            .addOption("--write-subs").addOption("--sub-langs", "ja.*,en.*").addOption("--sub-format", "vtt")
+            // "ja-orig" is what YouTube heard; an automatic "ja" can also be a translation. "en-ja" and an automatic "en" are YouTube's
+            // translations. Only these few, because YouTube soon refuses more.
+            .addOption("--write-subs").addOption("--write-auto-subs").addOption("--sub-langs", "ja(-JP)?,ja-orig,en(-US|-GB)?,en-ja").addOption("--sub-format", "json3")
             // Missing subtitles must not stop the video. Whether it worked is judged by the file.
             .addOption("--ignore-errors").addOption("--no-playlist").addOption("--no-mtime").addOption("--socket-timeout", 20)
             .addOption("-o", new File(part, "video.%(ext)s").getPath())
-            .addCommands(Arrays.asList("--print-to-file", "video:%(.{title,duration})j", info.getPath()));
+            .addCommands(Arrays.asList("--print-to-file", "video:%(.{title,duration,subtitles})j", info.getPath()));
         String said = "";
         try {
             if (!j.cancelled) said = YoutubeDL.getInstance().execute(r, j.id, (percent, eta, line) -> { follow(j, line, info); return Unit.INSTANCE; }).getErr();
@@ -243,11 +246,17 @@ final class Downloader implements LocalServer.Tools {
         if (!video.isFile()) throw new LocalServer.Refused("The video couldn't be downloaded. " + error(said));
         JSONObject about = about(info);
         JSONObject x = new JSONObject().put("id", j.id).put("title", about.optString("title", j.id)).put("length", about.optDouble("duration", 0));
-        for (String lang : new String[] {"ja", "en"}) x.put(lang, keepSubtitles(part, lang));
+        JSONObject people = about.optJSONObject("subtitles"); // the ones made by a person
+        if (people == null) people = new JSONObject();
+        boolean ja = keep(part, people, "ja", "ja", "ja-JP"), auto = !ja && keep(part, null, "ja", "ja-orig");
+        boolean en = keep(part, people, "en", "en", "en-US", "en-GB") || (ja || auto) && keep(part, null, "en", "en-ja", "en");
+        for (File f : LocalServer.list(part)) if (f.getName().startsWith("video.") && f.getName().endsWith(".json3")) f.delete();
+        x.put("ja", ja || auto).put("auto", auto).put("en", en).put("json3", true);
         x.put("subsFailed", said.contains("Unable to download video subtitles"));
         Files.write(new File(part, "info.json").toPath(), x.toString().getBytes(StandardCharsets.UTF_8));
         info.delete();
         if (!part.renameTo(new File(videos, j.id))) throw new IOException("couldn't rename");
+        subtitler.downloaded(j.id, ja || auto, en);
     }
 
     /** Reads one line that yt-dlp printed. */
@@ -260,7 +269,7 @@ final class Downloader implements LocalServer.Tools {
             j.stage = "Asking YouTube…";
         } else if (line.startsWith("[download] Destination: ")) {
             if (j.title.isEmpty()) j.title = about(info).optString("title");
-            if (line.endsWith(".vtt")) { j.stage = "Getting the subtitles…"; return; }
+            if (line.endsWith(".json3")) { j.stage = "Getting the subtitles…"; return; }
             j.stage = ++j.files == 1 ? "Downloading the picture" : "Downloading the sound";
             j.percent = 0;
         } else if (line.startsWith("[Merger]") || line.startsWith("[VideoRemuxer]")) {
@@ -275,13 +284,11 @@ final class Downloader implements LocalServer.Tools {
         catch (IOException | JSONException e) { return new JSONObject(); }
     }
 
-    /** Renames video.ja.vtt to ja.vtt. Without a plain "ja", takes one like "ja-JP". */
-    private static boolean keepSubtitles(File folder, String lang) {
-        File best = new File(folder, "video." + lang + ".vtt");
-        for (File f : LocalServer.list(folder)) if (!best.exists() && f.getName().startsWith("video." + lang) && f.getName().endsWith(".vtt")) best = f;
-        boolean kept = best.renameTo(new File(folder, lang + ".vtt"));
-        for (File f : LocalServer.list(folder)) if (f.getName().startsWith("video." + lang) && f.getName().endsWith(".vtt")) f.delete();
-        return kept;
+    /** Renames the first of these that was downloaded, such as video.ja-JP.json3, to ja.json3. With "allowed", only languages in there. */
+    private static boolean keep(File folder, JSONObject allowed, String lang, String... names) {
+        for (String name : names)
+            if ((allowed == null || allowed.has(name)) && new File(folder, "video." + name + ".json3").renameTo(new File(folder, lang + ".json3"))) return true;
+        return false;
     }
 
     /** yt-dlp's own explanation, without its prefix. */
@@ -300,7 +307,9 @@ final class Downloader implements LocalServer.Tools {
     }
 
     void remove(String id) {
-        if (id != null && id.matches("[\\w-]{11}")) discard(new File(videos, id));
+        if (id == null || !id.matches("[\\w-]{11}")) return;
+        subtitler.forget(id);
+        discard(new File(videos, id));
     }
 
     /** The running download, the last problems, and the downloaded videos and clips, newest first. */
@@ -316,7 +325,7 @@ final class Downloader implements LocalServer.Tools {
         JSONArray cuts = new JSONArray();
         for (File f : newestFirst(videos)) {
             if (f.getName().endsWith(".part")) continue;
-            try { all.put(read(new File(f, "info.json")).put("size", new File(f, "video.mp4").length())); }
+            try { all.put(subtitler.describe(read(new File(f, "info.json")).put("size", new File(f, "video.mp4").length()))); }
             catch (IOException | JSONException e) { /* being removed */ }
         }
         for (File f : newestFirst(clips)) {
@@ -359,7 +368,7 @@ final class Downloader implements LocalServer.Tools {
     }
 
     /** Runs the library's ffmpeg and returns all it printed. */
-    private String ffmpeg(String... args) throws LocalServer.Refused {
+    String ffmpeg(String... args) throws LocalServer.Refused {
         String[] command = new String[args.length + 1];
         command[0] = new File(app.getApplicationInfo().nativeLibraryDir, "libffmpeg.so").getPath();
         System.arraycopy(args, 0, command, 1, args.length);
@@ -389,7 +398,7 @@ final class Downloader implements LocalServer.Tools {
     }
 
     /** The innermost cause, which is the one that tells what went wrong. */
-    private static String reason(Throwable e) {
+    static String reason(Throwable e) {
         while (e.getCause() != null) e = e.getCause();
         return e.getClass().getSimpleName() + ": " + lastLine(String.valueOf(e.getMessage()));
     }

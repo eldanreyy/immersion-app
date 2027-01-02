@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
                 server.pass = PASS;
                 server.study = StudyLog.get(this);
                 server.tools = downloader = new Downloader(getApplicationContext());
+                server.subs = downloader.subtitler = new Subtitler(getApplicationContext(), downloader);
             }
         } catch (IOException e) {
             new AlertDialog.Builder(this).setMessage("Another app is using the connection Manabou needs (port " + PORT + "). Close that app or restart the phone, then try again.")

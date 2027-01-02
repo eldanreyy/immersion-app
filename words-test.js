@@ -21,6 +21,9 @@ kuromoji.builder({dicPath:'kuromoji/'}).build((err,t)=>{
   assert.deepEqual(one('昨日は寿司',[[1,'ラーメン']]).map(x=>x.t),one('昨日は寿司').map(x=>x.t));
   /* A whole sentence without times of its own, then a long pause. */
   assert.equal(one('昨日は寿司',[[1,'昨日は寿司'],[9,'え']])[2].t,1.6);
+  /* Whisper cuts Japanese anywhere, also inside a word, and some pieces have no time of their own. */
+  const p=one('昨日は寿司を食べた',[[.2,'昨'],[.4,'日は'],[1,'寿'],[1,'司を'],[3,'食'],[3.2,'べた']]);
+  assert.equal(p.find(x=>x.x==='食べた').t,3);for(let i=1;i<p.length;i++)assert(p[i].t>=p[i-1].t);
   for(let i=1;i<h.length;i++)assert(h[i].t>=h[i-1].t);
   console.log('ok',process.argv[2]?JSON.stringify(one(process.argv[2])):'');
 });

@@ -6,5 +6,6 @@
 # These find their own classes by name.
 -keep class com.yausername.** { *; }
 -keep class com.fasterxml.jackson.** { *; }
+-keep class com.google.crypto.tink.** { *; }
 -keep class org.apache.commons.compress.archivers.zip.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }

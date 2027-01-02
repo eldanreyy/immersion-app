@@ -73,12 +73,22 @@ final class LocalServer {
         JSONObject update() throws Refused, JSONException;
     }
 
+    /** Subtitles made with Groq and DeepL, and the keys for these two. */
+    interface Subs {
+        /** Which keys are there, {groq, deepl}, never the keys themselves. */
+        JSONObject keys() throws JSONException;
+        void setKeys(JSONObject keys) throws Refused;
+        /** Starts making the subtitles of a downloaded video: "ja", with the English after it, or only "en". */
+        void make(String id, String what) throws Refused;
+    }
+
     /** Why AnkiDroid or the downloader can't be used, in words for the user. */
     static final class Refused extends Exception { Refused(String message) { super(message); } }
 
     volatile Anki anki;
     volatile Tools tools;
     volatile Study study;
+    volatile Subs subs;
     /** What the page must show to use the downloads in the AndroidApp bridge. Other sites in the page can't read it here. */
     volatile String pass = "";
 
@@ -338,6 +348,10 @@ final class LocalServer {
             reply(q, 200, new JSONObject().put("pass", pass));
             return;
         }
+        if (q.path.equals("/api/keys")) {
+            reply(q, 200, subs.keys());
+            return;
+        }
         if (q.path.equals("/api/ytdlp")) {
             try { reply(q, 200, tools().versions()); }
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
@@ -353,8 +367,8 @@ final class LocalServer {
         if (p.length == 3 && p[0].equals("videos") && p[1].matches("[\\w-]{11}")) {
             File file = new File(new File(new File(root.getParentFile(), "videos"), p[1]), p[2]);
             if (p[2].equals("video.mp4")) { sendMedia(q, file); return; }
-            if ((p[2].equals("ja.vtt") || p[2].equals("en.vtt")) && file.isFile()) {
-                reply(q, 200, readText(file).getBytes(StandardCharsets.UTF_8), "text/vtt; charset=utf-8");
+            if (p[2].matches("(ja|en)\\.(vtt|json3)|ai\\.json") && file.isFile()) {
+                reply(q, 200, readText(file).getBytes(StandardCharsets.UTF_8), p[2].endsWith("vtt") ? "text/vtt; charset=utf-8" : "application/json; charset=utf-8");
                 return;
             }
         }
@@ -516,6 +530,14 @@ final class LocalServer {
         if (q.path.equals("/api/anki/answer") || q.path.equals("/api/anki/media")) {
             try { reply(q, 200, q.path.endsWith("media") ? anki().media(true) : anki().answer(new JSONObject(body(q)))); }
             catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            return;
+        }
+        if (q.path.equals("/api/keys") || q.path.startsWith("/api/subs/")) {
+            try {
+                if (q.path.endsWith("keys")) subs.setKeys(new JSONObject(body(q)));
+                else subs.make(q.path.substring(10), body(q));
+            } catch (Refused e) { throw new Problem(502, e.getMessage()); }
+            reply(q, 200, subs.keys());
             return;
         }
         if (q.path.equals("/api/stats/watch")) {

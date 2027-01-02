@@ -58,6 +58,9 @@ LIBS = {
     "androidx/arch/core/core-runtime/2.0.1/core-runtime-2.0.1.aar": "0527703682f06f3afa8303ca7bfc5804e3d0e5432df425ac62d08c4e93cc05d3",
     "androidx/arch/core/core-common/2.0.1/core-common-2.0.1.jar": "e7316a84b899eb2afb1551784e9807fb64bdfcc105636fe0551cd036801f97c8",
     "androidx/annotation/annotation/1.3.0/annotation-1.3.0.jar": "97dc45afefe3a1e421da42b8b6e9f90491477c45fc6178203e3a5e8a05ee8553",
+    # EncryptedSharedPreferences, for the API keys (Subtitler.java), and the encryption it uses.
+    "androidx/security/security-crypto/1.0.0/security-crypto-1.0.0.aar": "ceb6fdab1902eba172dc5eacc51a1b3afc70d4f934a0c1ecf83c352fc334e07f",
+    "com/google/crypto/tink/tink-android/1.5.0/tink-android-1.5.0.jar": "4024676e73e41bea07988caad223fadbda93776fd40644c2c494ced8d6c236e9",
 }
 # Room's annotation processor and what it needs. It writes the database code during the build and isn't in the app.
 ROOM_TOOLS = {
@@ -187,6 +190,11 @@ def main():
             "-cp", os.pathsep.join(map(str, [PLATFORM, *jars])), "-d", temp / "classes",
             "-processorpath", os.pathsep.join(map(str, [*tools, *jars])), "-s", temp / "room",
             *(HERE / "src").rglob("*.java"), *(temp / "gen").rglob("*.java"))
+        # The app's own check, which stops the build when it fails.
+        (temp / "test").mkdir()
+        path = os.pathsep.join(map(str, [temp / "classes", temp / "test", PLATFORM, *jars]))
+        run(JDK / "javac", "-encoding", "UTF-8", "-proc:none", "-cp", path, "-d", temp / "test", HERE / "test" / "SubtitlerTest.java")
+        run(JDK / "java", "-cp", path, "app.shadowing.SubtitlerTest")
         shrink = [] if args.debug else ["--pg-conf", HERE / "shrink.pro"]
         run(*java("d8.jar", "com.android.tools.r8." + ("R8" if shrink else "D8")), "--release", *shrink, "--min-api", "29",
             "--lib", PLATFORM, "--output", temp / "dex", *(temp / "classes").rglob("*.class"), *jars)

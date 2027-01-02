@@ -56,8 +56,10 @@
     <div id="player" hidden>
       <div id="stage"><video id="film" playsinline></video><svg id="paused" aria-hidden="true"><use href="#i-play"/></svg></div>
       <div class="cap">
-        <div class="who"><b id="filmName"></b> <span>· <i id="cNow">0:00</i> / <i id="cLen">0:00</i></span></div>
-        <div id="tools"><button class="chip" id="cFuri" lang="ja" aria-label="Furigana">ふりがな</button><button class="chip" id="cEn">English</button><button class="chip" id="cClip">Clip</button><button class="chip" id="fullBtn"><span>Full</span></button><button class="chip" id="listBtn">List</button></div>
+        <div class="who"><b id="filmName"></b> <em id="aiTag" hidden>AI</em> <span>· <i id="cNow">0:00</i> / <i id="cLen">0:00</i></span></div>
+        <div id="tools"><button class="chip" id="cFuri" lang="ja" aria-label="Furigana">ふりがな</button><button class="chip" id="cEn">English</button><button class="chip" id="cClip">Clip</button><button class="chip" id="fullBtn"><span>Full</span></button><button class="chip" id="listBtn">List</button><button class="chip" id="moreBtn" aria-label="More" aria-controls="moreBox">⋯</button></div>
+        <div id="moreBox" class="opts" hidden><button class="chip" id="again">Regenerate subtitles</button><button class="chip" id="whose"></button></div>
+        <div id="making" hidden><p id="makeMsg" role="status"></p><button class="chip" id="makeBtn"></button><progress id="makeBar" max="100"></progress></div>
         <ol id="lines" aria-label="Subtitles"></ol>
         <div id="clipBox" hidden>
           <div class="cut" data-k="s"><span>Start</span><button class="chip" data-d="-0.1" aria-label="Start earlier">−</button><b></b><button class="chip" data-d="0.1" aria-label="Start later">+</button><button class="chip" data-now>Set to now</button></div>
@@ -81,7 +83,7 @@
       <p id="noFilms">Your YouTube videos will be listed here.</p>
       <div id="dlBox" hidden><h2>Downloaded on this phone</h2><ul id="dlList"></ul></div>
       <div id="clipsBox" hidden><h2>Clips</h2><ul id="clipList"></ul></div>
-      <p class="soft">YouTube videos play with their own subtitles, so they need Japanese ones made by a person, not auto-generated.</p>
+      <p class="soft">YouTube videos play with their own subtitles, if they have any. In the Android app, a downloaded video without Japanese ones can get them from AI.</p>
       <details id="filmBox"><summary>Use a video file for the current set</summary>
         <label class="file">Choose the video file<input id="filmFile" type="file" accept="video/*"></label>
         <p class="soft">It also becomes the audio you practice with.</p></details>
@@ -188,6 +190,13 @@
       <button class="chip" id="ankiBtn">Refresh the decks</button>
       <p class="soft" id="mediaMsg" role="status"></p>
       <button class="chip" id="mediaBtn">Choose the media folder</button>
+    </div>
+    <div id="keysBox" hidden>
+      <h2>AI subtitles</h2>
+      <p class="soft">For videos without Japanese subtitles. Groq writes down the Japanese and DeepL translates it, so the sound goes to Groq and the lines go to DeepL. You need a free key from each: <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq</a>, <a href="https://www.deepl.com/your-account/keys" target="_blank" rel="noopener">DeepL API Free</a>. They are stored encrypted on this phone.</p>
+      <form id="groqForm"><label class="field">Groq API key<input name="key" type="password" autocomplete="off"></label><div class="row"><button class="chip">Save</button><button type="button" class="chip" hidden>Remove</button></div></form>
+      <form id="deeplForm"><label class="field">DeepL API key<input name="key" type="password" autocomplete="off"></label><div class="row"><button class="chip">Save</button><button type="button" class="chip" hidden>Remove</button></div></form>
+      <p class="soft" id="keysMsg" role="status"></p>
     </div>
     <div id="ytdlpBox" hidden>
       <h2>YouTube downloader</h2>
