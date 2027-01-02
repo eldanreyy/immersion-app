@@ -87,6 +87,10 @@ final class LocalServer {
         PAGES.put("index.html", "text/html; charset=utf-8");
         PAGES.put("style.css", "text/css; charset=utf-8");
         PAGES.put("app.js", "text/javascript; charset=utf-8");
+        PAGES.put("words.js", "text/javascript; charset=utf-8");
+        PAGES.put("kuromoji/kuromoji.js", "text/javascript; charset=utf-8");
+        for (String part : "base cc check tid tid_map tid_pos unk unk_char unk_compat unk_invoke unk_map unk_pos".split(" "))
+            PAGES.put("kuromoji/" + part + ".dat.gz", "application/octet-stream");
         PAGES.put("updates.js", "text/javascript; charset=utf-8"); // made by build.py
         String[] types = {
             "mp3", "audio/mpeg", "m4a", "audio/mp4", "aac", "audio/aac", "wav", "audio/wav",

@@ -167,10 +167,10 @@ function forms(w){
 /* Cards may hold 食[た]べる, 分かる【わかる】, 見る・観る, 〜的 or 静か（な）. */
 const spell=t=>t.replace(/ ?([^ \[\]]+)\[[^\]]*\]/g,'$1').replace(/【[^】]*】|[（(][^）)]*[）)]/g,'').split(/[\n・、,;/／]/).map(x=>x.replace(/[\s〜～~]/g,'')).filter(x=>JA.test(x));
 /* AnkiDroid takes about ten seconds, so the list is kept for the next start. */
-let learned='';
+let learned='',deckIs=0; /* deckIs changes when the deck does */
 function recall(){try{const x=localStorage.getItem('shadowing.vocab');if(x){learn(JSON.parse(x).map(([word,reading,m])=>({word,reading,mature:!!m})))}}catch(e){}}
 function learn(all){
-  const x=JSON.stringify(all.map(w=>[w.word,w.reading,w.mature?1:0]));if(x===learned)return;learned=x;try{localStorage.setItem('shadowing.vocab',x)}catch(e){}
+  const x=JSON.stringify(all.map(w=>[w.word,w.reading,w.mature?1:0]));if(x===learned)return;learned=x;deckIs=0;for(let i=0;i<x.length;i++)deckIs=deckIs*31+x.charCodeAt(i)|0;try{localStorage.setItem('shadowing.vocab',x)}catch(e){}
   known=new Map();deck=new Map();
   const own=(w,m)=>deck.set(w,deck.get(w)||m);
   const put=(w,m)=>{for(const [f,end] of forms(w)){if(!f)continue;const o=known.get(f);known.set(f,o?{m:o.m||m,end:o.end===end?end:1}:{m,end})}};
@@ -183,7 +183,7 @@ function learn(all){
 }
 function repaint(){
   painted.clear();waiting=[];for(const c of feed)paint(c.el.querySelector('.ja'),c.l.ja);
-  if(panel==='lines')drawList();if(film){paint($('subJa'),$('subJa').textContent);cutAhead()}
+  if(panel==='lines')drawList();if(film)markNew()
 }
 /* The longest deck word that starts at i, as [end, mature], or null. */
 function wordAt(t,i,edge){
@@ -220,7 +220,7 @@ function colors(t){
 }
 function paint(el,t){
   shown.set(el,t);draw(el,t);
-  if(known&&JA.test(t)&&!cuts.has(t)&&wordDicts().length){el.id==='subJa'?waiting.unshift([t,el]):waiting.push([t,el]);cutAll()}
+  if(known&&JA.test(t)&&!cuts.has(t)&&wordDicts().length){waiting.push([t,el]);cutAll()}
 }
 function draw(el,t){
   if(known&&t)el.replaceChildren(...colors(t).map(([x,c])=>c?h('span',c,x):x));else el.textContent=t;
@@ -241,21 +241,20 @@ function rank(x,d,i,edge){
 
 /* ---- words from the dictionaries ---- */
 /* cuts holds, for each text, a map from where a word starts to {e: its end, words}. entries keeps what was read from the database.
-   waiting are the [text, element] still to do, and ahead the coming subtitles of the open video. */
+   waiting are the [text, element] still to do. */
 const cuts=new Map(),entries=new Map(),shown=new WeakMap();
-let waiting=[],ahead=[],cutting=false,cutBy='';
+let waiting=[],cutting=false,cutBy='';
 /* A dictionary of names has a name for nearly every sound. */
 const wordDicts=()=>dicts.filter(d=>d.ready&&d.words&&!/jmnedict|\bnames?\b/i.test(d.title));
-function cutAhead(){ahead=known&&film&&wordDicts().length?film.cues.map(l=>l.x??l.ja):[];cutAll()}
 async function cutAll(){
   if(cutting)return;cutting=true;
   try{
-    while(waiting.length||ahead.length){
-      const [t,el]=waiting.shift()||[ahead.shift()],by=cutBy;if(!t)continue;
+    while(waiting.length){
+      const [t,el]=waiting.shift(),by=cutBy;if(!t)continue;
       if(!cuts.has(t)){const c=await cutUp(t);if(by!==cutBy)continue;cuts.set(t,c);painted.delete(t)}
-      if(el&&shown.get(el)===t)draw(el,t);
+      if(shown.get(el)===t)draw(el,t);
     }
-  }catch(e){waiting=[];ahead=[]}finally{cutting=false}
+  }catch(e){waiting=[]}finally{cutting=false}
 }
 async function cutUp(t){
   const edge=new Set([...starts(t),t.length]),out=new Map();
@@ -467,21 +466,23 @@ async function wordsAround(t,i){
   const L=await findWords(t,s);if(s===i||(L[0]&&s+L[0].n>i))return{L,s};
   return{L:await findWords(t,i),s:i};
 }
-let resume=null,trail=[],lookups=0,shutAt=0;
-async function lookUp(el,e){
-  const t=el.textContent,i=letterAt(el,e.clientX,e.clientY);if(i==null||!JA.test(t[i]))return false;if(rec)return true;
-  const turn=++lookups,x=await wordsAround(t,i).catch(()=>null);if(turn!==lookups||$('dict').open||!el.isConnected||el.textContent!==t)return true;
+let resume=null,trail=[],lookups=0,shutAt=0,saidIn=''; /* saidIn is the line of the word, for a new card */
+async function lookUp(el,e,t=el.textContent,i=letterAt(el,e.clientX,e.clientY)){
+  const was=el.textContent;if(i==null||!JA.test(t[i]))return false;if(rec)return true;
+  const turn=++lookups,x=await wordsAround(t,i).catch(()=>null);if(turn!==lookups||$('dict').open||!el.isConnected||el.textContent!==was)return true;
   if(!x){status('The dictionary couldn\'t be read.');return true}
   resume=null;const f=film;
   if(f){if(f.frame?f.state===1:!$('film').paused){pauseWatch();resume=()=>{if(film===f){if(f.frame)tell({event:'command',func:'playVideo',args:[]});else $('film').play().catch(()=>{})}}}}
   else if(!$('app').classList.contains('paused')){stop();const c=feed[at];resume=()=>{if(feed[at]===c&&!panel)playLine()}}
-  trail=[];drawWords(x.L,t.slice(x.s,x.s+(x.L[0]?.n||i-x.s+1)));
+  trail=[];saidIn=t.replace(/\n/g,' ');drawWords(x.L,t.slice(x.s,x.s+(x.L[0]?.n||i-x.s+1)));
   try{history.pushState({p:panel,d:1},'')}catch(e){}
   $('dict').showModal();$('dictBody').scrollTop=0;return true;
 }
 function drawWords(L,name){
   $('dictFor').textContent=name;$('dictBack').hidden=!trail.length;$('dictBody').dataset.name=name;
-  $('dictBody').replaceChildren(...L.length?L.map(drawWord):[h('p','soft','No entry was found.')]);
+  $('dictBody').replaceChildren(...L.length?L.map(o=>{
+    if(!droid)return drawWord(o);const msg=h('p','soft');msg.setAttribute('role','status');const s=savable(o,'Add to VOCABS',b=>saveWord(o,name,b,saidIn,msg));s.querySelector('.save').after(msg);return s;
+  }):[h('p','soft','No entry was found.')]);
 }
 async function follow(word){
   if(view==='word'){$('wordIn').value=word;$('plusBody').scrollTop=0;findTyped();return}
@@ -492,7 +493,6 @@ $('dictBack').onclick=()=>{lookups++;const x=trail.pop();if(!x)return;$('dictFor
 $('dictShut').onclick=()=>$('dict').close();
 $('dict').onclick=e=>{if(e.target===$('dict'))$('dict').close()};
 $('dict').onclose=()=>{lookups++;$('dictBody').textContent='';trail=[];if(history.state?.d){shutAt=Date.now();history.back()}const go=resume;resume=null;if(!document.hidden)go?.()};
-$('subJa').onclick=e=>{if(film&&$('app').classList.contains('dict'))lookUp($('subJa'),e)};
 
 function drawWord(o){
   const s=h('section','entry'),head=h('div','headword'),name=id=>dicts.find(d=>d.id===id)?.title.replace(/ ?[\[(].*$/,'')||'';head.lang='ja';head.append(h('b','',o.word));
@@ -1056,7 +1056,7 @@ $('ytUrl').oninput=e=>{S.yt[S.set]=e.target.value;const id=ytId(e.target.value);
    and the saved video of the current set. The list, where videos are added, is behind a button.
    The saved video uses the set's script. YouTube uses the video's own subtitles, and doesn't play without Japanese ones made by a person.
    S.lib holds {id, title, len, ja, en, at, err}, newest first; ja and en are 'yes', 'auto' or 'no'. It belongs to no set.
-   S.filmSpeed and S.noSubs ({ja, en}) are the player's speed and hidden subtitles.
+   S.filmSpeed is the player's speed. S.noSubs says what is hidden: {ja: all lines, en: the English, furi: the furigana}.
    S.seen is the last video played, where Watch opens. S.watch is where the user stopped, in seconds, by set or by 'yt:' and the YouTube id. */
 let film=null;
 const listOpen=()=>panel==='watch'&&!$('library').hidden;
@@ -1186,7 +1186,7 @@ function drawDl(){
 $('dlStop').onclick=()=>{droid.cancelDownload(pass);readDl()};
 
 /* The subtitles of a YouTube video: {ja, en}, each a list of {s, e, x}. server.py fetches them, because YouTube doesn't let pages do it. */
-const caps={};
+const caps={},timedText=(t,more='')=>ask('captions?url='+encodeURIComponent(t.url.replace(/&fmt=\w+/,'')+'&fmt=json3'+more));
 async function ask(path,method='GET',body){const r=await fetch('api/'+path,{method,body}),x=await r.json().catch(()=>({}));if(!r.ok)throw new Error(x.error||'The subtitles couldn\'t be loaded.');return x}
 async function captions(video){
   const id=video.id;if(caps[id])return caps[id];
@@ -1194,7 +1194,7 @@ async function captions(video){
   if(!ja)throw new Error(tracks.some(t=>t.lang.startsWith('ja'))?'This YouTube video only has auto-generated Japanese subtitles, so it isn\'t played.':'This YouTube video has no Japanese subtitles, so it isn\'t played.');
   const get=async(t,more='')=>{
     const all=[];
-    for(const v of (await ask('captions?url='+encodeURIComponent(t.url.replace(/&fmt=\w+/,'')+'&fmt=json3'+more))).events||[]){
+    for(const v of (await timedText(t,more)).events||[]){
       const x=(v.segs||[]).map(g=>g.utf8||'').join('').replace(/[\u200b-\u200f\ufeff]/g,'').trim(),s=v.tStartMs/1000,last=all.at(-1);if(!x)continue;
       if(last?.s===s){last.x+='\n'+x;last.e=Math.max(last.e,s+v.dDurationMs/1000)}else all.push({s,e:s+(v.dDurationMs||4000)/1000,x});
     }
@@ -1204,6 +1204,11 @@ async function captions(video){
   /* Without English subtitles, YouTube's translation of the Japanese ones. It often refuses that. */
   try{c.en=await(en?get(en):get(ja,'&tlang=en'))}catch(e){}
   return caps[id]=c;
+}
+/* What YouTube heard, as [[seconds, text], …]. Only used for when each word is said; the text shown is always the one made by a person. */
+async function heardAt(id){
+  const t=(await look({id})).find(t=>t.auto&&t.lang.split('-')[0]==='ja');if(!t)return[];
+  return((await timedText(t)).events||[]).flatMap(v=>(v.segs||[]).map(g=>[(v.tStartMs+(g.tOffsetMs||0))/1000,g.utf8||''])).filter(g=>g[1].trim());
 }
 /* The saved subtitles of a downloaded video, in the same form as captions(). */
 async function savedCaptions(id){
@@ -1222,7 +1227,7 @@ async function savedCaptions(id){
 let asked=0;
 /* Plays the video of a card: one of the library, the saved video, or a clip. A downloaded video plays from the phone, also without internet. */
 async function play(c){
-  closeWatch();const video=c.v,v=$('film'),{own,id,clip}=video,got=!!id&&dl.videos.some(d=>d.id===id),file=own||got||!!clip,key=own?S.set:clip?null:'yt:'+id,from=key&&S.watch[key]||0,turn=asked;let cap=null;
+  closeWatch();if(!SPEEDS.includes(S.filmSpeed))S.filmSpeed=1;const video=c.v,v=$('film'),{own,id,clip}=video,got=!!id&&dl.videos.some(d=>d.id===id),file=own||got||!!clip,key=own?S.set:clip?null:'yt:'+id,from=key&&S.watch[key]||0,turn=asked;let cap=null;
   c.msg.textContent='';if(!clip){S.seen=keyOf(video);persist()}
   if(clip)cap={ja:[],en:[]};
   else if(!own){
@@ -1233,12 +1238,12 @@ async function play(c){
   }
   c.msg.textContent='';c.name.textContent=$('filmName').textContent=nameOf(video);
   const p=$('player');c.el.append(p);c.el.classList.add('live');p.hidden=false;p.className=file?'':'yt';v.hidden=!file;$('stage').style.aspectRatio='';
-  const f=film={log:{start:Date.now(),video:own?'own:'+S.set:id||clip.slice(0,11),title:nameOf(video),ms:0,words:0},tick:performance.now(),t:null,id:got?id:null,cues:own?lines():cap.ja};subs();cutAhead();
+  const f=film={log:{start:Date.now(),video:own?'own:'+S.set:id||clip.slice(0,11),title:nameOf(video),ms:0,words:0},tick:performance.now(),t:null,id:got?id:null,cues:own?lines():cap.ja};drawLines(cap?.en);cutLines(key,id);
   if(file){
     v.onloadedmetadata=()=>{if(from<v.duration-3)v.currentTime=from;if(v.videoWidth)$('stage').style.aspectRatio=v.videoWidth+'/'+v.videoHeight};
     v.onplay=()=>{awake(true);wakeCtl()};v.onpause=()=>{awake(false);persist();wakeCtl()};
     v.onerror=()=>fail('This video file can\'t be played here. Try an MP4 file.');
-    v.src=own?audio.el.src:clip?'clips/'+clip:'videos/'+id+'/video.mp4';v.playbackRate=v.defaultPlaybackRate=S.filmSpeed||1;v.play().catch(()=>{});
+    v.src=own?audio.el.src:clip?'clips/'+clip:'videos/'+id+'/video.mp4';v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;v.play().catch(()=>{});
   }else{
     const y=f.frame=h('iframe');y.title='YouTube video';y.allow='autoplay; encrypted-media';y.referrerPolicy='strict-origin-when-cross-origin';
     y.src='https://www.youtube.com/embed/'+id+'?'+new URLSearchParams({enablejsapi:1,origin:location.origin,autoplay:1,playsinline:1,fs:0,rel:0,start:Math.floor(from)});
@@ -1252,12 +1257,11 @@ async function play(c){
     /* Only the time it really plays counts, at any speed. */
     const ms=performance.now(),gone=ms-f.tick;f.tick=ms;if(!halted()&&!f.ended&&(!file||v.readyState>2)){f.log.ms+=Math.min(gone,1000);if(f.log.ms>(f.logged||0)+3e4)logWatch()}
     if(f.t==null)return;if(key)S.watch[key]=f.ended?0:f.t;
-    const now=L=>L.findLast(l=>l.s<=f.t&&f.t<l.e+.3);if(cap)subs(now(cap.ja)?.x,now(cap.en)?.x);else{const l=now(lines());subs(l?.ja,l?.en)}
+    stepLines();
   },100);
 }
-function subs(ja='',en=''){for(const [i,x] of [['subJa',ja],['subEn',en]])if($(i).textContent!==x){if(i==='subJa')paint($(i),x);else $(i).textContent=x}}
 function closeWatch(){
-  asked++;if(!film)return;logWatch();if(full)setFull(false);if(document.fullscreenElement)document.exitFullscreen();const v=$('film'),p=$('player');clearInterval(film.timer);clearTimeout(idleT);film.frame?.remove();film=null;
+  asked++;if(!film)return;logWatch();if(full)setFull(false);if(document.fullscreenElement)document.exitFullscreen();const v=$('film'),p=$('player');clearInterval(film.timer);clearTimeout(idleT);film.frame?.remove();film=null;$('lines').textContent='';
   v.onloadedmetadata=v.onplay=v.onpause=v.onerror=null;v.removeAttribute('src');v.load();
   /* Out of the card, which may be removed. */
   p.closest('.card')?.classList.remove('live');p.hidden=true;$('p-watch').append(p);awake(false);persist();
@@ -1270,28 +1274,113 @@ function logWatch(){
   logging=fetch('api/stats/watch',{method:'PUT',body:JSON.stringify({...l,ms:Math.round(l.ms)}),keepalive:true}).catch(()=>{});
 }
 
+/* ---- the lines in Watch ---- */
+/* Like lyrics: the line being said is in a card, and the list follows it. f.rows are the <li>, f.now the line and f.say the word being said.
+   f.words is {src, cuts, timed, by}, kept for each video in IndexedDB: the words of each line from words.js, whether YouTube was asked
+   when they are said, and the deck (deckIs) that decided which are new (w.n). */
+const SPEEDS=[.5,.75,1],textOf=l=>l.x??l.ja;
+let movedAt=0,press=null;
+function drawLines(en){
+  const f=film;f.now=f.say=-1;
+  f.rows=f.cues.map(l=>{
+    const li=h('li'),ja=h('p','ja',textOf(l));ja.lang='ja';li.append(ja);
+    /* English has times of its own, so it goes to the line it is shown with for the most part. Some channels repeat the Japanese in it. */
+    const x=en?en.filter(o=>Math.min(o.e,l.e)-Math.max(o.s,l.s)>.5*Math.min(o.e-o.s,l.e-l.s)).flatMap(o=>o.x.split('\n')).filter(y=>!textOf(l).includes(y.trim())).join(' '):l.en;if(x)li.append(h('p','en',x));return li;
+  });
+  $('lines').replaceChildren(...f.rows);$('lines').scrollTop=0;f.jumpy=true;movedAt=0;
+}
+async function cutLines(key,id){
+  const f=film,L=f.cues.map(l=>({s:l.s,e:l.e,x:textOf(l)})),src=JSON.stringify(L);if(!L.length)return;f.key='words:'+key;
+  let c=await idbGet(f.key);if(film!==f)return;if(c?.src!==src)c=null;
+  if(c){f.words=c;markNew();drawWordsOf()}if(c?.timed)return;
+  const heard=!id?[]:srv?await Promise.race([heardAt(id).catch(()=>null),wait(5000)]):null;if(film!==f||(c&&!heard))return;
+  let cuts;
+  try{
+    const w=new Worker('words.js');
+    try{cuts=await new Promise((res,rej)=>{w.onmessage=e=>res(e.data);w.onerror=rej;w.postMessage({lines:L,heard:heard||[]})})}finally{w.terminate()}
+  }catch(e){}
+  if(film!==f)return;
+  if(cuts){f.words={src,cuts,timed:!!heard};idbPut(f.key,f.words)}
+  /* Opened as a file, there is no worker: the browser's own splitter, without furigana. */
+  else f.words={cuts:L.map(l=>{const at=[...new Set([0,...starts(l.x)])];return at.map((a,i)=>{const x=l.x.slice(a,at[i+1]);return{x,b:x,c:KANJI.test(x)?1:0,f:[[x,'']],t:l.s+(l.e-l.s)*a/l.x.length}})})};
+  markNew();drawWordsOf();
+}
+/* New is a word that isn't in VOCABS, or whose card isn't mature. The longest run of words with a card of its own wins: 気になる before 気. */
+function markNew(){
+  const c=film?.words;if(!c||!known||c.by===deckIs)return;c.by=deckIs;
+  const has=x=>deck.get(x)??(x.length>2&&KANA.test(x)?known.get(x)?.m:undefined);
+  for(const W of c.cuts)for(let i=0;i<W.length;){
+    let j=Math.min(W.length,i+6),m;
+    for(;j>i;j--){const t=W.slice(i,j-1).map(w=>w.x).join(''),z=W[j-1];m=has(t+z.b)??has(t+z.x);if(m!==undefined)break}
+    for(j=Math.max(j,i+1);i<j;i++){const w=W[i],plain=KANA.test(w.b)&&(w.b.length===1||PLAIN.test(w.b));w.n=!m&&w.c&&!plain?1:0}
+  }
+  if(c.src)idbPut(film.key,c);drawWordsOf();
+}
+function drawWordsOf(){
+  const f=film;f.say=-1;f.jumpy=true;
+  f.rows.forEach((li,i)=>li.firstChild.replaceChildren(...f.words.cuts[i].map((w,k)=>{const s=h('span',w.n?'new':'');s.dataset.k=k;s.append(...w.f.flatMap(([x,r])=>ruby(x,r)));return s})));
+}
+function ruby(x,r){
+  return r?[...furigana(x,r).matchAll(/ ?([^ \[\]]+)\[([^\]]*)\]|[^ \[\]]+/g)].map(m=>{if(!m[1])return m[0];const e=h('ruby','',m[1]);e.append(h('rt','',m[2]));return e}):[x];
+}
+/* Runs ten times a second. After scrolling by hand, the list waits four seconds before it follows again. */
+function stepLines(){
+  const f=film,t=saidAt(),i=f.loop?f.cues.indexOf(f.loop):f.cues.findLastIndex(l=>l.s<=t+.05),l=f.cues[i],W=f.words?.cuts[i],box=$('lines');
+  if(i!==f.now){
+    const old=f.rows[f.now];if(old){old.classList.remove('now');old.removeAttribute('aria-current');old.querySelector('.say')?.classList.remove('say')}
+    f.now=i;f.say=-1;f.rows[i]?.classList.add('now');f.rows[i]?.setAttribute('aria-current','true');f.off=true;
+  }
+  if(!l)return;f.rows[i].classList.toggle('over',t>l.e+.3);
+  let k=W&&t<l.e+.1?W.findLastIndex(w=>w.t<=t):-1;if(k>=0&&!/[\p{L}\p{N}]/u.test(W[k].x))k=-1;
+  if(k!==f.say){const S=f.rows[i].firstChild.children;S[f.say]?.classList.remove('say');S[k]?.classList.add('say');f.say=k}
+  if((f.off||f.jumpy)&&Date.now()-movedAt>4000&&!box.hidden){
+    const top=Math.max(i?f.rows[i-1].offsetTop-14:0,f.rows[i].offsetTop-box.clientHeight*.4);
+    box.scrollTo({top,behavior:f.jumpy||calm.matches?'instant':'smooth'});f.off=f.jumpy=false;
+  }
+}
+function goLine(t){movedAt=0;film.off=true;seek(t)}
+for(const k of ['touchmove','wheel'])$('lines').addEventListener(k,()=>{movedAt=Date.now();if(film)film.off=true},{passive:true});
+const rowOf=e=>film?film.rows.indexOf(e.target.closest('li')):-1;
+$('lines').addEventListener('pointerdown',e=>{press={i:rowOf(e),done:false}},true);
+/* Android reports a long press twice, as time that passed and as a right click, and a mouse clicks after it. Only the first one counts. */
+held($('lines'),()=>{
+  const f=film,l=f?.cues[press?.i];if(!l||press.done)return;press.done=true;
+  if(f.loop===l){f.loop=null;status('This line doesn\'t repeat any more.')}
+  else{f.loop=l;goLine(l.s);if(halted())flip();status('Repeating this line. Hold it again to stop.')}
+  drawLoop();
+});
+/* On the line being said, a tap on a word looks it up. Everywhere else a tap goes to the line. */
+$('lines').onclick=e=>{
+  const i=rowOf(e),f=film,s=e.target.closest('[data-k]');if(i<0||press?.done)return;
+  if(s&&i===f.now&&$('app').classList.contains('dict')){
+    const W=f.words.cuts[i],k=+s.dataset.k;if(JA.test(W[k].x)){lookUp(s,null,textOf(f.cues[i]),W.slice(0,k).reduce((n,w)=>n+w.x.length,0));return}
+  }
+  goLine(f.cues[i].s);
+};
+
 /* ---- the player's controls ---- */
 /* For video files and for YouTube, whose player also keeps its own. f.cues are the lines, f.loop the line that repeats, f.until where Listen stops. */
 const tenth=t=>{t=Math.round(t*10)/10;return fmt(t)+'.'+Math.round(t*10)%10};
 let full=false,idleT=null,cut={s:0,e:0};
 const low=matchMedia('(max-height:500px)'),place=()=>film.frame?film.t||0:$('film').currentTime,halted=()=>film.frame?film.state!==1:$('film').paused;
+/* YouTube tells its time only a few times a second, which is too seldom for words. */
+const saidAt=()=>place()+(film.frame&&film.state===1&&film.at?Math.min(.5,(Date.now()-film.at)/1000*S.filmSpeed):0);
 /* Full screen and low screens get a large picture instead of the layout of the feed. */
 function fit(){
   const big=full||!!document.fullscreenElement,on=panel==='watch'&&!listOpen()&&(big||low.matches),c=$('p-watch').classList;
-  $('app').classList.toggle('wide',on);c.toggle('flat',on);c.toggle('low',on&&low.matches);c.toggle('big',on&&big);$('fullBtn').lastElementChild.textContent=big?'Exit':'Full';
+  $('app').classList.toggle('wide',on);c.toggle('flat',on);c.toggle('low',on&&low.matches);c.toggle('big',on&&big);$('fullBtn').lastElementChild.textContent=big?'Exit':'Full';if(film)film.jumpy=true;
 }
 low.addEventListener('change',fit);
 function setFull(on){full=on;$('app').classList.toggle('full',on);droid.fullscreen(on);fit()}
 function wakeCtl(){clearTimeout(idleT);$('player').classList.remove('idle');idleT=setTimeout(()=>{if(film&&!halted())$('player').classList.add('idle')},3000)}
-/* YouTube only knows some speeds. */
-const tubeSpeed=()=>({.6:.75,.85:.75})[S.filmSpeed]||S.filmSpeed||1;
 function startCtl(){
-  const y=!!film.frame;for(const o of $('cSpeed').options)o.hidden=o.disabled=y&&/[68]/.test(o.value);
-  $('cSpeed').value=y?tubeSpeed():S.filmSpeed||1;$('cClip').hidden=!film.id;clipping(false);$('cSeek').value=0;$('cSeek').style.setProperty('--p','0%');
-  $('cPrev').disabled=$('cNext').disabled=$('cLoop').disabled=!film.cues.length;drawSubs();drawLoop();wakeCtl();
+  drawSpeed();$('cClip').hidden=!film.id;clipping(false);$('cSeek').value=0;$('cSeek').style.setProperty('--p','0%');
+  $('cPrev').disabled=$('cNext').disabled=$('cSubs').disabled=!film.cues.length;drawSubs();drawLoop();wakeCtl();
 }
-function drawSubs(){for(const [b,p,k] of [['cJa','subJa','ja'],['cEn','subEn','en']]){const off=!!S.noSubs?.[k];$(b).setAttribute('aria-pressed',!off);$(p).hidden=off}}
-const drawLoop=()=>$('cLoop').setAttribute('aria-pressed',!!film.loop);
+const HIDE={cSubs:'ja',cEn:'en',cFuri:'furi'};
+function drawSubs(){for(const b in HIDE){const off=!!S.noSubs?.[HIDE[b]];$(b).setAttribute('aria-pressed',!off);$('lines').classList.toggle('no-'+HIDE[b],off)}$('lines').hidden=!!S.noSubs?.ja;film.jumpy=true}
+const drawLoop=()=>film.rows.forEach((li,i)=>li.classList.toggle('loop',film.cues[i]===film.loop));
+function drawSpeed(){$('cSpeed').textContent=S.filmSpeed+'x';$('cSpeed').setAttribute('aria-label','Speed '+S.filmSpeed+'x')}
 function tickCtl(){
   const v=$('film'),f=film,t=place(),d=(f.frame?f.len:v.duration)||0,s=$('cSeek');
   if(f.until!=null&&t>=f.until){f.until=null;pauseWatch()}
@@ -1299,24 +1388,24 @@ function tickCtl(){
   if(+s.max!==d&&d)s.max=d;if(!f.drag)s.value=t;s.style.setProperty('--p',(d?s.value/d*100:0)+'%');
   for(const [i,x] of [['cNow',long(f.drag?+s.value:Math.floor(t))],['cLen',long(d)]])if($(i).textContent!==x)$(i).textContent=x;
   $('player').classList.toggle('stopped',!f.frame&&v.paused);
+  const go=halted()?'play':'pause';if(f.shows!==go){f.shows=go;$('cPlay').firstElementChild.firstElementChild.setAttribute('href','#i-'+go);$('cPlay').setAttribute('aria-label',go==='play'?'Play':'Pause')}
 }
 /* YouTube still reports the old place for a moment after a jump. */
-function jump(t){if(film.frame){film.t=t;film.ended=false;film.moved=Date.now();tell({event:'command',func:'seekTo',args:[t,true]})}else $('film').currentTime=t}
+function jump(t){if(film.frame){film.t=t;film.ended=false;film.moved=film.at=Date.now();tell({event:'command',func:'seekTo',args:[t,true]})}else $('film').currentTime=t}
 /* Moving by hand ends Listen. A repeating line follows to the new place. */
-function seek(t){const f=film,d=f.frame?f.len:$('film').duration;f.until=null;t=Math.max(0,Math.min(t,d||t));jump(t);if(f.loop)f.loop=lineAt(t)||f.loop;wakeCtl()}
+function seek(t){const f=film,d=f.frame?f.len:$('film').duration;f.until=null;t=Math.max(0,Math.min(t,d||t));jump(t);if(f.loop){f.loop=lineAt(t)||f.loop;drawLoop()}wakeCtl()}
 const lineAt=t=>film.cues.findLast(l=>l.s<=t+.05)||film.cues[0];
 function flip(){film.until=null;if(!halted())pauseWatch();else if(film.frame)tell({event:'command',func:'playVideo',args:[]});else $('film').play().catch(()=>{})}
 function hop(d){
-  const t=place(),L=film.cues,i=L.findLastIndex(l=>l.s<=t+.05),to=d>0?L[i+1]:i<0?L[0]:L[t-L[i].s>1.5?i:Math.max(0,i-1)];if(to)seek(to.s);
+  const t=place(),L=film.cues,i=L.findLastIndex(l=>l.s<=t+.05),to=d>0?L[i+1]:i<0?L[0]:L[t-L[i].s>1.5?i:Math.max(0,i-1)];if(to)goLine(to.s);
 }
 $('cPrev').onclick=()=>hop(-1);$('cNext').onclick=()=>hop(1);
-$('cBack').onclick=()=>seek(place()-5);$('cFwd').onclick=()=>seek(place()+5);
+$('cPlay').onclick=()=>{flip();wakeCtl()};$('cShadow').onclick=()=>status('Shadowing a line is coming soon.');
 $('cSeek').oninput=()=>{if(film){film.drag=true;wakeCtl()}};$('cSeek').onchange=e=>{if(film){film.drag=false;seek(+e.target.value)}};
-$('cSpeed').onchange=e=>{
-  S.filmSpeed=+e.target.value;persist();const v=$('film');if(film.frame)tell({event:'command',func:'setPlaybackRate',args:[S.filmSpeed]});else v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl();
+$('cSpeed').onclick=()=>{
+  S.filmSpeed=SPEEDS[(SPEEDS.indexOf(S.filmSpeed)+1)%SPEEDS.length];persist();drawSpeed();const v=$('film');if(film.frame)tell({event:'command',func:'setPlaybackRate',args:[S.filmSpeed]});else v.playbackRate=v.defaultPlaybackRate=S.filmSpeed;wakeCtl();
 };
-$('cLoop').onclick=()=>{film.loop=film.loop?null:lineAt(place());drawLoop();wakeCtl()};
-for(const [b,k] of [['cJa','ja'],['cEn','en']])$(b).onclick=()=>{S.noSubs={...S.noSubs,[k]:!S.noSubs?.[k]};persist();drawSubs();wakeCtl()};
+for(const b in HIDE)$(b).onclick=()=>{S.noSubs={...S.noSubs,[HIDE[b]]:!S.noSubs?.[HIDE[b]]};persist();drawSubs();wakeCtl()};
 /* Where the buttons lie on the picture, the first tap only shows them. */
 $('film').onclick=()=>{if(!film)return;if($('player').classList.contains('idle')&&low.matches)wakeCtl();else flip()};
 
@@ -1347,9 +1436,9 @@ addEventListener('message',e=>{
   if(!f.heard){f.heard=true;tell({event:'command',func:'addEventListener',args:['onError']})}
   const code=m.event==='onError'?m.info?.errorCode??m.info:m.info?.videoData?.errorCode;
   if(code){fail(+code===101||+code===150||+code===153?'The owner of this video only allows it on YouTube.':'YouTube can\'t play this video here.');return}
-  const s=m.info?.playerState;if(s!=null&&s!==f.state){f.state=s;f.ended=s===0;awake(s===1);if(s===1&&!f.began){f.began=true;if(tubeSpeed()!==1)tell({event:'command',func:'setPlaybackRate',args:[tubeSpeed()]})}if(s===2)persist()}
+  const s=m.info?.playerState;if(s!=null&&s!==f.state){f.state=s;f.ended=s===0;awake(s===1);if(s===1&&!f.began){f.began=true;if(S.filmSpeed!==1)tell({event:'command',func:'setPlaybackRate',args:[S.filmSpeed]})}if(s===2)persist()}
   if(m.info?.duration)f.len=m.info.duration;
-  if(f.began&&m.info?.currentTime!=null&&!(Date.now()-f.moved<500))f.t=m.info.currentTime;
+  if(f.began&&m.info?.currentTime!=null&&!(Date.now()-f.moved<500)){f.t=m.info.currentTime;f.at=Date.now()}
 });
 $('backBtn').onclick=()=>showReel();$('listBtn').onclick=showLib;
 $('filmUrl').oninput=async e=>{
@@ -1457,18 +1546,19 @@ async function findTyped(){
   if(!wordDicts().length){const b=h('button','chip','Open Settings');b.onclick=()=>{$('plus').close();openPanel('set');$('dicts').scrollIntoView()};box.replaceChildren(h('p','','Add a dictionary in Settings first.'),b);return}
   let L;try{L=await findWords(t,0,true);if(!L.length)L=await findWords(t)}catch(e){if(my===finding)$('wordMsg').textContent='The dictionary couldn\'t be read.';return}
   if(my!==finding)return;
-  box.replaceChildren(...L.length?L.map(o=>{const s=drawWord(o),b=h('button','chip save','Save to VOCABS');b.onclick=()=>saveWord(o,t,b);s.querySelector('.headword').after(b);return s}):[h('p','soft','No entry was found.')]);
+  box.replaceChildren(...L.length?L.map(o=>savable(o,'Save to VOCABS',b=>saveWord(o,t,b,$('wordSaid').value.trim(),$('wordMsg')))):[h('p','soft','No entry was found.')]);
 }
-async function saveWord(o,typed,b){
-  const msg=$('wordMsg');msg.textContent='';if(!droid||!srv){msg.textContent='Words are saved in AnkiDroid, so this works only in the Android app.';return}
+const savable=(o,label,go)=>{const s=drawWord(o),b=h('button','chip save',label);b.onclick=()=>go(b);s.querySelector('.headword').after(b);return s};
+async function saveWord(o,typed,b,said,msg){
+  const label=b.textContent;msg.textContent='';if(!droid||!srv){msg.textContent='Words are saved in AnkiDroid, so this works only in the Android app.';return}
   b.disabled=true;b.textContent='Saving…';
   try{
     const d=S.decks?.vocabs||deckFor('vocabs',(await ask('anki/decks')).decks);if(!d)throw new Error('Choose the VOCABS deck in Settings first.');
-    const x=await ask('anki/add','PUT',JSON.stringify({deck:d.id,fields:lapis(o,typed,$('wordSaid').value.trim())}));
+    const x=await ask('anki/add','PUT',JSON.stringify({deck:d.id,fields:lapis(o,typed,said)}));
     b.textContent=(x.had?'Already in ':'Saved to ')+d.name;if(x.had)return;
     /* The next start of the word list finds the new word. */
     added=true;wordsAt=0;$('wordSaid').value='';S.unsynced=(S.unsynced||0)+1;persist();drawSync();if(film){film.log.words++;logWatch()}
-  }catch(e){b.disabled=false;b.textContent='Save to VOCABS';msg.textContent=why(e);$('plusBody').scrollTop=0}
+  }catch(e){b.disabled=false;b.textContent=label;msg.textContent=why(e);$('plusBody').scrollTop=0}
 }
 /* The fields of a Lapis note, filled the way Lapis asks Yomitan to: the first dictionary, then all of them. */
 function lapis(o,typed,said){

@@ -33,6 +33,9 @@ PAGES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/words.js": ("words.js", "text/javascript; charset=utf-8"),
+    "/kuromoji/kuromoji.js": ("kuromoji/kuromoji.js", "text/javascript; charset=utf-8"),
+    **{f"/kuromoji/{f.name}": (f"kuromoji/{f.name}", "application/octet-stream") for f in (HERE / "kuromoji").glob("*.dat.gz")},
 }
 MEDIA_TYPES = {
     ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".wav": "audio/wav",
@@ -353,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, self.library.everything())
         if path == "/api/changed":
             stamp = lambda n: (HERE / n).stat().st_mtime_ns
-            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}", "css": str(stamp("style.css"))})
+            return self.reply(200, {"page": f"{stamp('index.html')}-{stamp('app.js')}-{stamp('words.js')}", "css": str(stamp("style.css"))})
         parts, query = self.parts()
         if len(parts) == 3 and parts[:2] == ["api", "youtube"]:
             return self.reply(200, youtube_tracks(check_id(parts[2])))
